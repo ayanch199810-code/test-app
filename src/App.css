@@ -273,6 +273,10 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
   .stake-input-wrap { height:44px }
 }
 @media (max-width:420px) {
+  .user-ledger-panel { max-height:82vh }
+  .ledger-panel-row { grid-template-columns:minmax(95px,.8fr) minmax(92px,1fr); gap:8px }
+  .ledger-panel-row time { grid-column:1 / -1; grid-row:2 }
+
 	.aviator-nav { gap:10px }
 	.aviator-nav a { font-size:9px }
 		.aviator-account-actions { gap:5px }
@@ -295,7 +299,9 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
 .ledger-panel-header h2 { margin:5px 0 0; font-size:20px }
 .ledger-panel-header button { width:34px; height:34px; border:1px solid rgba(173,195,225,.13); border-radius:8px; background:#111e2f; color:#bac7d6; font-size:22px; cursor:pointer }
 .ledger-panel-list { max-height:calc(min(78vh,620px) - 74px); overflow:auto }
-.ledger-panel-row { display:flex; justify-content:space-between; gap:12px; padding:12px 18px; border-bottom:1px solid rgba(173,195,225,.07) }
+.ledger-panel-row { display:grid; grid-template-columns:minmax(120px,.8fr) minmax(150px,1fr) minmax(100px,.55fr); align-items:center; gap:12px; padding:12px 18px; border-bottom:1px solid rgba(173,195,225,.07) }
+.ledger-panel-row .ledger-round { min-width:0 }
+.ledger-panel-row time { color:#8392a8; font-size:9px; white-space:nowrap }
 .ledger-panel-row > div { display:flex; flex-direction:column; gap:4px }
 .ledger-panel-row b { color:#ccd7e5; font-size:11px }
 .ledger-panel-row small { color:#7d8ba0; font-size:9px }

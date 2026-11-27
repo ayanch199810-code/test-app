@@ -28,7 +28,7 @@ export default function AviatorGame() {
   const [history, setHistory] = useState<RoundHistory[]>([])
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const [ledgerOpen, setLedgerOpen] = useState(false)
-  const [ledger, setLedger] = useState<Array<{ id: number; amount: number; balanceAfter: number; reason: string; actor: string | null; createdAt: number }>>([])
+  const [ledger, setLedger] = useState<Array<{ id: number; amount: number; balanceAfter: number; reason: string; actor: string | null; createdAt: number; roundNumber: number | null }>>([])
   const [round, setRound] = useState(1)
   const [currentRound, setCurrentRound] = useState<GameRound | null>(null)
   const elapsedRef = useRef(0)
@@ -391,7 +391,7 @@ export default function AviatorGame() {
 
         <footer className="aviator-footer">SKYHIGH ARCADE <span>·</span> PLAY RESPONSIBLY, EVEN WITH PRETEND CREDITS</footer>
       </section>
-      {ledgerOpen && <div className="ledger-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLedgerOpen(false) }}><section className="user-ledger-panel" role="dialog" aria-modal="true" aria-labelledby="ledger-title"><header className="ledger-panel-header"><div><span className="section-kicker">MY ACCOUNT</span><h2 id="ledger-title">Credit ledger</h2></div><button type="button" onClick={() => setLedgerOpen(false)} aria-label="Close ledger">×</button></header><div className="ledger-panel-list">{ledger.map((entry) => <div className="ledger-panel-row" key={entry.id}><div><b>{entry.reason}</b><small>{new Date(entry.createdAt).toLocaleString()}</small></div><span className={entry.amount >= 0 ? 'ledger-positive' : 'ledger-negative'}>{entry.amount > 0 ? '+' : ''}{formatCredits(entry.amount)}<small>→ {formatCredits(entry.balanceAfter)}</small></span></div>)}{ledger.length === 0 && <div className="ledger-empty">No credit activity yet.</div>}</div></section></div>}
+      {ledgerOpen && <div className="ledger-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLedgerOpen(false) }}><section className="user-ledger-panel" role="dialog" aria-modal="true" aria-labelledby="ledger-title"><header className="ledger-panel-header"><div><span className="section-kicker">MY ACCOUNT</span><h2 id="ledger-title">Credit ledger</h2></div><button type="button" onClick={() => setLedgerOpen(false)} aria-label="Close ledger">×</button></header><div className="ledger-panel-list">{ledger.map((entry) => <div className="ledger-panel-row" key={entry.id}><div className="ledger-round"><b>{entry.roundNumber ? `Round #${entry.roundNumber}` : 'Account'}</b><small>{entry.reason.replace(/^Round #\d+ · /, '')}</small></div><time dateTime={new Date(entry.createdAt).toISOString()}>{new Date(entry.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })} IST</time><span className={entry.amount >= 0 ? 'ledger-positive' : 'ledger-negative'}>{entry.amount > 0 ? '+' : ''}{formatCredits(entry.amount)}<small>Balance {formatCredits(entry.balanceAfter)}</small></span></div>)}{ledger.length === 0 && <div className="ledger-empty">No credit activity yet.</div>}</div></section></div>}
             {adminOpen && user.role === 'admin' && <AdminPanel onClose={() => setAdminOpen(false)} onAccountUpdated={(updated) => setUser((previous) => previous?.id === updated.id ? updated : previous)} />}
     </main>
   )

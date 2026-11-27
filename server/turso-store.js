@@ -55,6 +55,11 @@ CREATE INDEX IF NOT EXISTS ledger_user_id_idx ON credit_ledger(user_id);
 CREATE INDEX IF NOT EXISTS round_user_idx ON game_rounds(user_id, created_at);
 `)
 
+const ensureLedgerRoundNumber = await client.execute("PRAGMA table_info(credit_ledger)")
+if (!ensureLedgerRoundNumber.rows.some((column) => column.name === 'round_number')) await client.execute('ALTER TABLE credit_ledger ADD COLUMN round_number INTEGER')
+const ensureRoundNumber = await client.execute("PRAGMA table_info(game_rounds)")
+if (!ensureRoundNumber.rows.some((column) => column.name === 'round_number')) await client.execute('ALTER TABLE game_rounds ADD COLUMN round_number INTEGER')
+
 const now = () => Date.now()
 
 function publicUser(row) {
@@ -178,9 +183,16 @@ export async function setUserActive(targetId, actorId, isActive) {
 }
 
 export async function getUserLedger(userId, limit = 100) {
-  const result = await client.execute({ sql: `SELECT l.id,l.amount_cents,l.balance_after_cents,l.reason,l.created_at,a.username AS actor_username
+  const result = await client.execute({ sql: `SELECT l.id,l.amount_cents,l.balance_after_cents,l.reason,l.created_at,l.round_number,a.username AS actor_username
     FROM credit_ledger l LEFT JOIN users a ON a.id=l.actor_user_id WHERE l.user_id=? ORDER BY l.id DESC LIMIT ?`, args: [userId, limit] })
-  return result.rows.map((row) => ({ id: Number(row.id), amount: Number(row.amount_cents) / 100, balanceAfter: Number(row.balance_after_cents) / 100, reason: row.reason, actor: row.actor_username, createdAt: Number(row.created_at) }))
+  return result.rows.map((row) => {
+    const roundNumber = row.round_number === null ? null : Number(row.round_number)
+    const rawReason = String(row.reason)
+    const reason = roundNumber
+      ? rawReason.replace(/^Game stake · |^Round stake · |^Game payout · |^Round cashout · /, `Round #${roundNumber} · `)
+      : (/^Game stake/i.test(rawReason) ? 'Round stake' : /^Game payout/i.test(rawReason) ? 'Round cashout' : /^Round stake/i.test(rawReason) ? 'Round stake' : /^Round cashout/i.test(rawReason) ? 'Round cashout' : rawReason.replace(/ · [0-9a-f]{32}$/i, ''))
+    return { id: Number(row.id), amount: Number(row.amount_cents) / 100, balanceAfter: Number(row.balance_after_cents) / 100, reason, actor: row.actor_username, createdAt: Number(row.created_at), roundNumber }
+  })
 }
 
 export async function refillUserCredits(userId) {
@@ -209,9 +221,11 @@ export async function startGameRound(userId, stake) {
     if (active.rows.length) { await transaction.rollback(); return { error: 'round_active' } }
     if (stakeCents > Number(user.rows[0].credits_cents)) { await transaction.rollback(); return { error: 'insufficient_credits' } }
     const balanceCents = Number(user.rows[0].credits_cents) - stakeCents
+    const priorRounds = await transaction.execute({ sql: 'SELECT COUNT(*) AS count FROM game_rounds WHERE user_id=?', args: [userId] })
+    const roundNumber = Number(priorRounds.rows[0].count) + 1
     await transaction.execute({ sql: 'UPDATE users SET credits_cents=? WHERE id=?', args: [balanceCents, userId] })
-    await transaction.execute({ sql: "INSERT INTO game_rounds (id,user_id,stake_cents,crash_point,status,created_at) VALUES (?,?,?,?, 'flying',?)", args: [id, userId, stakeCents, crashPoint, createdAt] })
-    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at) VALUES (?,?,?,?,?,?)', args: [userId, userId, -stakeCents, balanceCents, `Game stake · ${id}`, createdAt] })
+    await transaction.execute({ sql: "INSERT INTO game_rounds (id,user_id,stake_cents,crash_point,status,created_at,round_number) VALUES (?,?,?,?, 'flying',?,?)", args: [id, userId, stakeCents, crashPoint, createdAt, roundNumber] })
+    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at,round_number) VALUES (?,?,?,?,?,?,?)', args: [userId, userId, -stakeCents, balanceCents, `Round stake · Round #${roundNumber}`, createdAt, roundNumber] })
     await transaction.commit()
     return { round: { id, stake: stakeCents / 100, startedAt: createdAt, status: 'flying' }, balance: balanceCents / 100 }
   } catch (error) { await transaction.rollback(); throw error }
@@ -261,7 +275,8 @@ export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
     const balanceCents = Number(user.rows[0].credits_cents) + payoutCents
     await transaction.execute({ sql: 'UPDATE users SET credits_cents=? WHERE id=?', args: [balanceCents, userId] })
     await transaction.execute({ sql: "UPDATE game_rounds SET status='cashed_out',cashed_out_at=?,payout_cents=? WHERE id=?", args: [multiplier, payoutCents, roundId] })
-    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at) VALUES (?,?,?,?,?,?)', args: [userId, userId, payoutCents, balanceCents, `Game payout · ${roundId}`, now()] })
+    const roundNumber = row.round_number === null ? null : Number(row.round_number)
+    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at,round_number) VALUES (?,?,?,?,?,?,?)', args: [userId, userId, payoutCents, balanceCents, roundNumber ? `Round cashout · Round #${roundNumber}` : 'Round cashout', now(), roundNumber] })
     await transaction.commit()
     return { round: { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: 'cashed_out', multiplier, payout: payoutCents / 100 }, balance: balanceCents / 100 }
   } catch (error) { await transaction.rollback(); throw error }
