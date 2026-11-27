@@ -210,7 +210,11 @@ export default function AviatorGame() {
     setBusy(true)
     setServerError('')
     try {
-      const response = await fetch(`/api/game/${currentRound.id}/cashout`, { method: 'POST' })
+      const response = await fetch(`/api/game/${currentRound.id}/cashout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ multiplier: pressedMultiplier }),
+      })
       const body = await response.json()
       if (body.round?.status === 'crashed') {
         const point = body.round.crashPoint as number

@@ -201,7 +201,7 @@ app.get('/api/game/:id', requireAuth, async (req, res) => {
   res.json({ round })
 })
 app.post('/api/game/:id/cashout', requireAuth, async (req, res) => {
-  const result = await cashOutGameRound(req.user.id, req.params.id)
+  const result = await cashOutGameRound(req.user.id, req.params.id, req.body?.multiplier)
   if (result.error === 'not_found') return res.status(404).json({ error: 'Flight not found.' })
   if (result.error === 'crashed' || result.error === 'round_ended') return res.status(409).json({ error: 'This flight has ended.', ...result })
   res.json(result)

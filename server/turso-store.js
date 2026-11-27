@@ -238,13 +238,17 @@ export async function getGameRound(userId, roundId) {
   return { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: row.status, crashPoint: Number(row.crash_point), multiplier: row.cashed_out_at === null ? Number(row.crash_point) : Number(row.cashed_out_at), payout: Number(row.payout_cents) / 100, balance: user?.credits }
 }
 
-export async function cashOutGameRound(userId, roundId) {
+export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
   const found = await client.execute({ sql: 'SELECT * FROM game_rounds WHERE id=? AND user_id=?', args: [roundId, userId] })
   if (!found.rows.length) return { error: 'not_found' }
   const row = found.rows[0]
   if (row.status !== 'flying') return { error: 'round_ended', round: await getGameRound(userId, roundId) }
-  const multiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
-  if (multiplier >= Number(row.crash_point)) {
+  const serverMultiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
+  const requested = Number(requestedMultiplier)
+  const multiplier = Number.isFinite(requested) && requested >= 1.01 && requested <= Number(row.crash_point)
+    ? Math.min(requested, serverMultiplier)
+    : serverMultiplier
+  if (serverMultiplier >= Number(row.crash_point)) {
     await client.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND status='flying'", args: [roundId] })
     return { error: 'crashed', round: await getGameRound(userId, roundId) }
   }
