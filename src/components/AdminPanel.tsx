@@ -22,6 +22,9 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
 
   const selectedUser = users.find((user) => user.id === selectedId) ?? null
+  const activeCount = users.filter((user) => user.isActive).length
+  const suspendedCount = users.length - activeCount
+
   const filteredUsers = users.filter((user) => {
     const matchesSearch = user.username.toLowerCase().includes(search.trim().toLowerCase())
     const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' ? user.isActive : !user.isActive)
@@ -137,7 +140,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
         <form className="admin-create-user" onSubmit={createUser}><div><span className="section-kicker">QUICK USER CREATE</span><h3>Create account</h3></div><input aria-label="New username" minLength={3} maxLength={24} required placeholder="Username" value={newUsername} onChange={(event) => setNewUsername(event.target.value)} /><input aria-label="New password" type="password" minLength={12} maxLength={128} required placeholder="Password (12+ characters)" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><button type="submit" disabled={busy}>{busy ? 'WORKING…' : 'CREATE & ADD 1,000 CR'}</button></form>
 
         <div className="admin-user-list">
-          <div className="admin-list-heading"><b>ACCOUNTS</b><span>{filteredUsers.length} OF {users.length}</span></div>
+          <div className="admin-list-heading"><b>ACCOUNTS</b><span>{activeCount} ACTIVE · {suspendedCount} SUSPENDED · {filteredUsers.length} SHOWN</span><button type="button" className="admin-refresh" onClick={() => void loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))}>Refresh</button></div>
           {filteredUsers.map((user) => <div className={`admin-user-row ${user.id === selectedId ? 'admin-user-selected' : ''}`} key={user.id}>
             <button type="button" className="admin-user-select" onClick={() => { setSelectedId(user.id); setError(''); setNotice('') }}>
               <span className="admin-avatar">{user.username.slice(0, 1).toUpperCase()}</span>

@@ -333,3 +333,6 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
   .admin-status-filter { justify-content:space-between }
   .admin-status-filter button { flex:1 }
 }
+.admin-list-heading { align-items:center }
+.admin-list-heading > span { flex:1; text-align:center }
+.admin-refresh { margin-left:auto; border:0; background:none; color:#78edbb; font-size:8px; font-weight:900; cursor:pointer }

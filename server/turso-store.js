@@ -94,7 +94,7 @@ for (const row of ledgerRows.rows) {
 function publicUser(row) {
   if (!row) return null
   return { id: Number(row.id), username: row.username, role: row.role,
-    credits: Number(row.credits_cents) / 100, isActive: Boolean(row.is_active), createdAt: Number(row.created_at) }
+    credits: Number(row.credits_cents) / 100, isActive: Number(row.is_active) === 1, createdAt: Number(row.created_at) }
 }
 
 async function passwordHash(password) {
