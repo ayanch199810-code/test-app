@@ -18,6 +18,7 @@ export default function AviatorGame() {
   const [user, setUser] = useState<Account | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [adminOpen, setAdminOpen] = useState(false)
+  const [signInNotice, setSignInNotice] = useState('')
   const [serverError, setServerError] = useState('')
   const [busy, setBusy] = useState(false)
   const [stakeInput, setStakeInput] = useState('50')
@@ -321,7 +322,7 @@ export default function AviatorGame() {
   const chartY = Math.max(54, 315 - Math.log(multiplier) * 62)
   const curve = `M 46 315 C ${Math.max(100, chartX * 0.42)} 315, ${Math.max(140, chartX * 0.68)} ${chartY + 45}, ${chartX} ${chartY}`
   if (authLoading) return <main className="account-page"><section className="account-card account-loading">Loading your saved game…</section></main>
-  if (!user) return <AccountAccess onAuthenticated={(account) => { void loadAccountData(account) }} />
+  if (!user) return <AccountAccess notice={signInNotice} onAuthenticated={(account) => { setSignInNotice(''); void loadAccountData(account) }} />
 
   return (
     <main className="aviator-page">
@@ -446,7 +447,7 @@ export default function AviatorGame() {
         <footer className="aviator-footer">SKYHIGH ARCADE <span>·</span> PLAY RESPONSIBLY, EVEN WITH PRETEND CREDITS</footer>
       </section>
       {ledgerOpen && <div className="ledger-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLedgerOpen(false) }}><section className="user-ledger-panel" role="dialog" aria-modal="true" aria-labelledby="ledger-title"><header className="ledger-panel-header"><div><span className="section-kicker">MY ACCOUNT</span><h2 id="ledger-title">Credit ledger</h2></div><button type="button" onClick={() => setLedgerOpen(false)} aria-label="Close ledger">×</button></header><div className="ledger-panel-list">{ledger.map((entry) => <div className="ledger-panel-row" key={entry.id}><div className="ledger-round"><b>{entry.roundNumber ? `Round #${entry.roundNumber}` : 'Round #—'}</b><small>{entry.reason}</small></div><time dateTime={new Date(entry.createdAt).toISOString()}>{new Date(entry.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })} IST</time><span className={entry.amount >= 0 ? 'ledger-positive' : 'ledger-negative'}>{entry.amount > 0 ? '+' : ''}{formatCredits(entry.amount)}<small>Balance {formatCredits(entry.balanceAfter)}</small></span></div>)}{ledger.length === 0 && <div className="ledger-empty">No credit activity yet.</div>}</div></section></div>}
-            {adminOpen && user.role === 'admin' && <AdminPanel onClose={() => setAdminOpen(false)} onAccountUpdated={(updated) => setUser((previous) => previous?.id === updated.id ? updated : previous)} />}
+            {adminOpen && user.role === 'admin' && <AdminPanel onClose={() => setAdminOpen(false)} onAccountUpdated={(updated) => setUser((previous) => previous?.id === updated.id ? updated : previous)} onPasswordChanged={() => { setAdminOpen(false); setUser(null); setCurrentBet(null); setCurrentRound(null); betRef.current = null; setPhase('ready'); setSignInNotice('Password changed. Please sign in with your new password.') }} />}
     </main>
   )
 }

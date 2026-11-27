@@ -9,9 +9,9 @@ export type Account = {
   createdAt: number
 }
 
-type Props = { onAuthenticated: (user: Account) => void }
+type Props = { onAuthenticated: (user: Account) => void; notice?: string }
 
-export default function AccountAccess({ onAuthenticated }: Props) {
+export default function AccountAccess({ onAuthenticated, notice }: Props) {
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -46,6 +46,7 @@ export default function AccountAccess({ onAuthenticated }: Props) {
         <div className="account-eyebrow">PLAY-CREDIT ARCADE</div>
         <h1>Welcome back</h1>
         <p className="account-intro">Sign in to keep your demo credits and game history saved on this device.</p>
+        {notice && <div className="admin-notice" role="status">{notice}</div>}
         <form className="account-form" onSubmit={submit}>
           <label htmlFor="account-username">Username</label>
           <input id="account-username" name="username" autoComplete="username" minLength={3} maxLength={24} required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="3–24 letters or numbers" />

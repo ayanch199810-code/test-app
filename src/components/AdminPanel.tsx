@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import type { Account } from './AccountAccess'
 
 type LedgerEntry = { id: number; amount: number; balanceAfter: number; reason: string; actor: string | null; createdAt: number }
-type Props = { onClose: () => void; onAccountUpdated: (user: Account) => void }
+type Props = { onClose: () => void; onAccountUpdated: (user: Account) => void; onPasswordChanged: () => void }
 
 const credits = (value: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value)
 
-export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
+export default function AdminPanel({ onClose, onAccountUpdated, onPasswordChanged }: Props) {
   const [users, setUsers] = useState<Account[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [mode, setMode] = useState<'add' | 'subtract' | 'set'>('add')
@@ -21,7 +21,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   const [newPassword, setNewPassword] = useState('')
   const [newStartingCredits, setNewStartingCredits] = useState('1000')
   const [search, setSearch] = useState('')
-  const [adminTab, setAdminTab] = useState<'accounts' | 'create'>('accounts')
+  const [adminTab, setAdminTab] = useState<'accounts' | 'create' | 'security'>('accounts')
 
   const normalizeUser = (value: Account): Account => ({ ...value, isActive: value.isActive === true || (value as unknown as {is_active?: number}).is_active === 1 })
   const selectedUser = users.find((user) => user.id === selectedId) ?? null
@@ -129,6 +129,36 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
     }
   }
 
+  const changePassword = async (event: FormEvent<HTMLFormElement>, target: 'self' | 'user') => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const currentPassword = String(data.get('currentPassword') ?? '')
+    const password = String(data.get('newPassword') ?? '')
+    if (password !== data.get('confirmPassword')) { setNotice(''); setError('New passwords do not match.'); return }
+    if (target === 'user' && (!selectedUser || selectedUser.role !== 'user')) return
+    const username = selectedUser?.username
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(target === 'self' ? '/api/admin/password' : `/api/admin/users/${selectedUser!.id}/password`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword: password }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error || 'Could not change the password.')
+      form.reset()
+      if (target === 'self') onPasswordChanged()
+      else setNotice(`Password reset for ${username}. All their sessions have been signed out.`)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not change the password.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <section className="admin-panel" role="dialog" aria-modal="true" aria-labelledby="admin-title">
@@ -142,9 +172,18 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
 
         {error && <div className="account-error" role="alert">{error}</div>}
         {notice && <div className="admin-notice" role="status">{notice}</div>}
-        <div className="admin-tabs"><button type="button" aria-pressed={adminTab === 'accounts'} className={adminTab === 'accounts' ? 'admin-tab-active' : ''} onClick={() => setAdminTab('accounts')}>Accounts</button><button type="button" aria-pressed={adminTab === 'create'} className={adminTab === 'create' ? 'admin-tab-active' : ''} onClick={() => setAdminTab('create')}>Create User</button></div>
+        <div className="admin-tabs"><button type="button" aria-pressed={adminTab === 'accounts'} className={adminTab === 'accounts' ? 'admin-tab-active' : ''} onClick={() => setAdminTab('accounts')}>Accounts</button><button type="button" aria-pressed={adminTab === 'create'} className={adminTab === 'create' ? 'admin-tab-active' : ''} onClick={() => setAdminTab('create')}>Create User</button><button type="button" aria-pressed={adminTab === 'security'} className={adminTab === 'security' ? 'admin-tab-active' : ''} onClick={() => setAdminTab('security')}>My Password</button></div>
         {adminTab === 'accounts' && <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div></div>}
         {adminTab === 'create' && <form className="admin-create-user" onSubmit={createUser}><div><span className="section-kicker">QUICK USER CREATE</span><h3>Create account</h3></div><input aria-label="New username" minLength={3} maxLength={24} required placeholder="Username" value={newUsername} onChange={(event) => setNewUsername(event.target.value)} /><input aria-label="New password" type="password" minLength={6} maxLength={128} required placeholder="Password (6+ characters)" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><input aria-label="Starting credits" type="number" min="0" max="10000000" step="0.01" required placeholder="Starting credits" value={newStartingCredits} onChange={(event) => setNewStartingCredits(event.target.value)} /><button type="submit" disabled={busy}>{busy ? 'WORKING…' : 'CREATE ACCOUNT'}</button></form>}
+
+        {adminTab === 'security' && <form className="admin-adjust-form admin-password-form" onSubmit={(event) => void changePassword(event, 'self')}>
+          <span className="section-kicker">ADMIN SECURITY</span><h3>Change my password</h3>
+          <p>All your sessions will be signed out after the change.</p>
+          <label htmlFor="admin-current-password">Current password</label><input id="admin-current-password" name="currentPassword" type="password" autoComplete="current-password" maxLength={128} required />
+          <label htmlFor="admin-new-password">New password (12–128 characters)</label><input id="admin-new-password" name="newPassword" type="password" autoComplete="new-password" minLength={12} maxLength={128} required />
+          <label htmlFor="admin-confirm-password">Confirm new password</label><input id="admin-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={12} maxLength={128} required />
+          <button className="action-button bet-button admin-submit" type="submit" disabled={busy}>{busy ? 'SAVING…' : 'CHANGE MY PASSWORD'}</button>
+        </form>}
 
         {adminTab === 'accounts' && <div className="admin-user-list">
           <div className="admin-list-heading"><b>ACCOUNTS</b><span>{filteredUsers.length} OF {users.length} USERS</span><button type="button" className="admin-refresh" onClick={() => void loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))}>Refresh</button></div>
@@ -184,6 +223,14 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
             </div>
           </div>
         </div>}
+        {adminTab === 'accounts' && selectedUser?.role === 'user' && <form key={selectedUser.id} className="admin-adjust-form admin-password-form" onSubmit={(event) => void changePassword(event, 'user')}>
+          <span className="section-kicker">ACCOUNT SECURITY</span><h3>Reset password for {selectedUser.username}</h3>
+          <p>The user will be signed out on all devices.</p>
+          <label htmlFor="reset-admin-password">Your admin password</label><input id="reset-admin-password" name="currentPassword" type="password" autoComplete="current-password" maxLength={128} required />
+          <label htmlFor="reset-new-password">New user password (6–128 characters)</label><input id="reset-new-password" name="newPassword" type="password" autoComplete="new-password" minLength={6} maxLength={128} required />
+          <label htmlFor="reset-confirm-password">Confirm new user password</label><input id="reset-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={6} maxLength={128} required />
+          <button className="action-button bet-button admin-submit" type="submit" disabled={busy}>{busy ? 'SAVING…' : 'RESET USER PASSWORD'}</button>
+        </form>}
       </section>
     </div>
   )

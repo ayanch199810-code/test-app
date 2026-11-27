@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS game_rounds (
   payout_cents INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS security_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  actor_user_id INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS ledger_user_id_idx ON credit_ledger(user_id);
 CREATE INDEX IF NOT EXISTS round_user_idx ON game_rounds(user_id, created_at);
@@ -153,6 +160,29 @@ export async function authenticate(username, password) {
   if (!row) return null
   const valid = await verifyPassword(password, String(row.password_hash))
   return valid && row.is_active ? publicUser(row) : null
+}
+
+export async function changeAdminManagedPassword(actorId, targetId, currentPassword, newPassword, sessionToken) {
+  if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 128 ||
+      typeof newPassword !== 'string' || newPassword.length < (actorId === targetId ? 12 : 6) || newPassword.length > 128 ||
+      typeof sessionToken !== 'string' || !sessionToken || sessionToken.length > 128) return { error: 'invalid_password' }
+  const found = await client.execute({ sql: "SELECT password_hash FROM users WHERE id=? AND role='admin' AND is_active=1", args: [actorId] })
+  const oldHash = found.rows[0]?.password_hash
+  if (!oldHash || !await verifyPassword(currentPassword, String(oldHash))) return { error: 'incorrect_password' }
+  const encoded = await passwordHash(newPassword)
+  const transaction = await client.transaction('write')
+  try {
+    const actor = await transaction.execute({ sql: "SELECT users.id FROM users JOIN sessions ON sessions.user_id=users.id WHERE users.id=? AND users.role='admin' AND users.is_active=1 AND users.password_hash=? AND sessions.token_hash=? AND sessions.expires_at>?", args: [actorId, String(oldHash), digest(sessionToken), now()] })
+    if (!actor.rows.length) { await transaction.rollback(); return { error: 'reauthenticate' } }
+    const target = await transaction.execute({ sql: 'SELECT id, role FROM users WHERE id=?', args: [targetId] })
+    if (!target.rows.length) { await transaction.rollback(); return { error: 'not_found' } }
+    if (actorId !== targetId && target.rows[0].role !== 'user') { await transaction.rollback(); return { error: 'forbidden' } }
+    await transaction.execute({ sql: 'UPDATE users SET password_hash=? WHERE id=?', args: [encoded, targetId] })
+    await transaction.execute({ sql: 'DELETE FROM sessions WHERE user_id=?', args: [targetId] })
+    await transaction.execute({ sql: 'INSERT INTO security_audit (user_id,actor_user_id,action,created_at) VALUES (?,?,?,?)', args: [targetId, actorId, actorId === targetId ? 'admin_password_changed' : 'user_password_reset', now()] })
+    await transaction.commit()
+    return { ok: true }
+  } catch (error) { await transaction.rollback(); throw error }
 }
 
 export async function createSession(userId) {
