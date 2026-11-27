@@ -19,26 +19,23 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   const [newUsername, setNewUsername] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
-  const [activeCount, setActiveCount] = useState(0)
-  const [suspendedCount, setSuspendedCount] = useState(0)
 
   const normalizeUser = (value: Account): Account => ({ ...value, isActive: value.isActive === true || (value as unknown as {is_active?: number}).is_active === 1 })
   const selectedUser = users.find((user) => user.id === selectedId) ?? null
 
-  const filteredUsers = users
+  const filteredUsers = users.filter((user) => user.username.toLowerCase().includes(search.trim().toLowerCase()))
 
 
 
   const loadUsers = useCallback(async () => {
-    const response = await fetch(`/api/admin/users?status=${encodeURIComponent(statusFilter)}&search=${encodeURIComponent(search)}&t=${Date.now()}`, { cache: 'no-store' })
+    const response = await fetch(`/api/admin/users?t=${Date.now()}`, { cache: 'no-store' })
     const body = await response.json()
     if (!response.ok) throw new Error(body.error || 'Could not load users.')
     setUsers((body.users as Account[]).map(normalizeUser))
-    setActiveCount(Number(body.activeCount) || 0)
-    setSuspendedCount(Number(body.suspendedCount) || 0)
+
+
     setSelectedId((previous) => previous ?? (body.users[0]?.id ?? null))
-  }, [search, statusFilter])
+  }, [])
 
   const loadLedger = useCallback(async (userId: number) => {
     const response = await fetch(`/api/admin/users/${userId}/ledger`)
@@ -137,11 +134,11 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
         <p className="admin-disclaimer">Manage accounts and virtual credits. Every credit change is recorded in the ledger.</p>
         {error && <div className="account-error" role="alert">{error}</div>}
         {notice && <div className="admin-notice" role="status">{notice}</div>}
-        <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div><div className="admin-status-filter"><button type="button" aria-pressed={statusFilter === 'all'} className={statusFilter === 'all' ? 'filter-active' : ''} onClick={() => setStatusFilter('all')}>All</button><button type="button" aria-pressed={statusFilter === 'active'} className={statusFilter === 'active' ? 'filter-active' : ''} onClick={() => setStatusFilter('active')}>Active</button><button type="button" aria-pressed={statusFilter === 'suspended'} className={statusFilter === 'suspended' ? 'filter-active' : ''} onClick={() => setStatusFilter('suspended')}>Suspended</button></div></div>
+        <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div></div>
         <form className="admin-create-user" onSubmit={createUser}><div><span className="section-kicker">QUICK USER CREATE</span><h3>Create account</h3></div><input aria-label="New username" minLength={3} maxLength={24} required placeholder="Username" value={newUsername} onChange={(event) => setNewUsername(event.target.value)} /><input aria-label="New password" type="password" minLength={12} maxLength={128} required placeholder="Password (12+ characters)" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><button type="submit" disabled={busy}>{busy ? 'WORKING…' : 'CREATE & ADD 1,000 CR'}</button></form>
 
         <div className="admin-user-list">
-          <div className="admin-list-heading"><b>ACCOUNTS</b><span>{activeCount} ACTIVE · {suspendedCount} SUSPENDED · {filteredUsers.length} SHOWN</span><button type="button" className="admin-refresh" onClick={() => void loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))}>Refresh</button></div>
+          <div className="admin-list-heading"><b>ACCOUNTS</b><span>{filteredUsers.length} OF {users.length} USERS</span><button type="button" className="admin-refresh" onClick={() => void loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))}>Refresh</button></div>
           {filteredUsers.map((user) => <div className={`admin-user-row ${user.id === selectedId ? 'admin-user-selected' : ''}`} key={user.id}>
             <button type="button" className="admin-user-select" onClick={() => { setSelectedId(user.id); setError(''); setNotice('') }}>
               <span className="admin-avatar">{user.username.slice(0, 1).toUpperCase()}</span>
