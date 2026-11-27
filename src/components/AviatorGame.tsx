@@ -5,7 +5,7 @@ import AdminPanel from './AdminPanel'
 type Phase = 'ready' | 'flying' | 'cashed_out' | 'crashed'
 type RoundBet = { stake: number; cashedOut: boolean; payout: number }
 type GameRound = { id: string; stake: number; startedAt: number; status: 'flying' | 'cashed_out' | 'crashed'; multiplier?: number; crashPoint?: number; payout?: number; balance?: number }
-type RoundHistory = { crashPoint: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }
+type RoundHistory = { crashPoint: number; displayMultiplier: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }
 
 const QUICK_STAKES = [25, 50, 100, 250]
 
@@ -48,8 +48,8 @@ export default function AviatorGame() {
       if (!activeResponse.ok || !historyResponse.ok) throw new Error('Could not load your saved game data.')
       const activeData = await activeResponse.json()
       const historyData = await historyResponse.json()
-      const rounds = historyData.rounds as Array<{ crashPoint: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }>
-      setHistory(rounds.map((entry) => ({ crashPoint: entry.crashPoint, status: entry.status, payout: entry.payout, cashedOutAt: entry.cashedOutAt })))
+      const rounds = historyData.rounds as Array<{ crashPoint: number; displayMultiplier?: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }>
+      setHistory(rounds.map((entry) => ({ crashPoint: entry.crashPoint, displayMultiplier: entry.displayMultiplier ?? (entry.status === 'cashed_out' ? entry.cashedOutAt ?? entry.crashPoint : entry.crashPoint), status: entry.status, payout: entry.payout, cashedOutAt: entry.cashedOutAt })))
       setRound(rounds.length + 1)
       const active = activeData.round as GameRound | null
       if (active) {
@@ -165,7 +165,7 @@ export default function AviatorGame() {
           setMultiplier(point)
           setCurrentRound(latest)
           setUser((previous) => previous ? { ...previous, credits: latest['balance'] ?? previous.credits } : previous)
-          setHistory((previous) => { const entry: RoundHistory = { crashPoint: point, status: 'crashed', payout: 0, cashedOutAt: null }; return [entry, ...previous].slice(0, 12) })
+          setHistory((previous) => { const entry: RoundHistory = { crashPoint: point, displayMultiplier: point, status: 'crashed', payout: 0, cashedOutAt: null }; return [entry, ...previous].slice(0, 12) })
           setPhase('crashed')
         } else if (latest.status === 'cashed_out') {
           setCurrentRound(latest)
@@ -227,7 +227,7 @@ export default function AviatorGame() {
         setMultiplier(point)
         setCurrentRound(body.round as GameRound)
         setUser((previous) => previous ? { ...previous, credits: body.round.balance as number } : previous)
-        setHistory((previous) => { const entry: RoundHistory = { crashPoint: point, status: 'crashed', payout: 0, cashedOutAt: null }; return [entry, ...previous].slice(0, 12) })
+        setHistory((previous) => { const entry: RoundHistory = { crashPoint: point, displayMultiplier: point, status: 'crashed', payout: 0, cashedOutAt: null }; return [entry, ...previous].slice(0, 12) })
         setPhase('crashed')
         throw new Error(body.error || 'The plane flew away before cash-out reached the server.')
       }
@@ -238,7 +238,7 @@ export default function AviatorGame() {
       setCurrentRound(body.round as GameRound)
       setUser((previous) => previous ? { ...previous, credits: body.balance as number } : previous)
       const landed = Number(body.round.multiplier)
-      if (Number.isFinite(landed) && landed >= 1.01) setHistory((previous) => { const entry: RoundHistory = { crashPoint: landed, status: 'cashed_out', payout: body.round.payout as number, cashedOutAt: landed }; return [entry, ...previous].slice(0, 12) })
+      if (Number.isFinite(landed) && landed >= 1.01) setHistory((previous) => { const entry: RoundHistory = { crashPoint: Number(body.round.crashPoint ?? 20), displayMultiplier: landed, status: 'cashed_out', payout: body.round.payout as number, cashedOutAt: landed }; return [entry, ...previous].slice(0, 12) })
       setPhase('cashed_out')
     } catch (error) {
       setServerError(error instanceof Error ? error.message : 'Could not cash out.')
@@ -300,7 +300,7 @@ export default function AviatorGame() {
           <section className={`flight-card ${phase === 'crashed' ? 'flight-crashed' : ''}`} aria-label="Crash game round">
             <div className="flight-card-top">
               <div className="round-status"><span className={`status-dot ${phase}`} />{phase === 'ready' ? 'PLANE READY' : phase === 'flying' ? 'IN FLIGHT' : 'FLIGHT ENDED'}</div>
-              <div className="recent-mini">LAST <b>{history.slice(0, 3).map((round) => `${round.crashPoint.toFixed(2)}×`).join('   ')}</b></div>
+              <div className="recent-mini">LAST <b>{history.slice(0, 3).map((round) => `${round.displayMultiplier.toFixed(2)}×`).join('   ')}</b></div>
             </div>
 
             <div className="flight-chart">
@@ -378,7 +378,7 @@ export default function AviatorGame() {
         <section className="history-card" aria-label="Recent crash results">
           <div className="history-title"><div><span className="section-kicker">ROUND HISTORY</span><h2>Recent flights</h2></div><span className="history-count">{history.length} RESULTS</span></div>
           <div className="history-list">
-            {history.map((round, index) => <span className={`history-multiplier ${round.status === 'crashed' ? 'history-low' : 'history-high'}`} key={`${round.crashPoint}-${index}`}><small>{round.status === 'cashed_out' ? 'WIN' : 'LOSS'}</small>{round.crashPoint.toFixed(2)}×</span>)}
+            {history.map((round, index) => <span className={`history-multiplier ${round.status === 'crashed' ? 'history-low' : 'history-high'}`} key={`${round.crashPoint}-${index}`}><small>{round.status === 'cashed_out' ? 'WIN' : 'LOSS'}</small>{round.displayMultiplier.toFixed(2)}×</span>)}
           </div>
         </section>
 

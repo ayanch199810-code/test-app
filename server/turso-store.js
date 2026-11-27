@@ -320,7 +320,7 @@ export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
 
 export async function getGameHistory(userId, limit = 12) {
   const result = await client.execute({ sql: "SELECT id,stake_cents,crash_point,status,cashed_out_at,payout_cents,created_at FROM game_rounds WHERE user_id=? AND status!='flying' ORDER BY created_at DESC LIMIT ?", args: [userId, limit] })
-  return result.rows.map((row) => ({ id: row.id, stake: Number(row.stake_cents) / 100, crashPoint: Number(row.crash_point), status: row.status, cashedOutAt: row.cashed_out_at === null ? null : Number(row.cashed_out_at), payout: Number(row.payout_cents) / 100, createdAt: Number(row.created_at) }))
+  return result.rows.map((row) => { const crashPoint=Number(row.crash_point); const cashedOutAt=row.cashed_out_at === null ? null : Number(row.cashed_out_at); return { id: row.id, stake: Number(row.stake_cents) / 100, crashPoint, status: row.status, cashedOutAt, displayMultiplier: row.status === 'cashed_out' && cashedOutAt !== null ? cashedOutAt : crashPoint, payout: Number(row.payout_cents) / 100, createdAt: Number(row.created_at) } })
 }
 
 export { getUserById }
