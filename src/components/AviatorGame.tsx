@@ -160,6 +160,14 @@ export default function AviatorGame() {
           setUser((previous) => previous ? { ...previous, credits: latest['balance'] ?? previous.credits } : previous)
           setHistory((previous) => [point, ...previous].slice(0, 12))
           setPhase('crashed')
+        } else if (latest.status === 'cashed_out') {
+          const cashOutMultiplier = latest.multiplier ?? multiplierRef.current
+          multiplierRef.current = cashOutMultiplier
+          setMultiplier(cashOutMultiplier)
+          setElapsedSeconds(Math.max(0, Math.log(cashOutMultiplier) * 8.5))
+          setCurrentRound(latest)
+          setUser((previous) => previous ? { ...previous, credits: latest['balance'] ?? previous.credits } : previous)
+          setPhase('cashed_out')
         }
       } catch (error) {
         setServerError(error instanceof Error ? error.message : 'Could not check the flight.')
@@ -210,6 +218,11 @@ export default function AviatorGame() {
       }
       if (!response.ok) throw new Error(body.error || 'Could not cash out.')
       const settledBet = { ...bet, cashedOut: true, payout: body.round.payout as number }
+      const cashOutMultiplier = Number(body.round.multiplier) || multiplierRef.current
+      multiplierRef.current = cashOutMultiplier
+      elapsedRef.current = Math.max(0, Math.log(cashOutMultiplier) * 8.5)
+      setMultiplier(cashOutMultiplier)
+      setElapsedSeconds(elapsedRef.current)
       betRef.current = settledBet
       setCurrentBet(settledBet)
       setCurrentRound(body.round as GameRound)
