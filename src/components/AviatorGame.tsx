@@ -311,7 +311,6 @@ export default function AviatorGame() {
                     <path className="plane-exhaust" d="M-43 5 L-55 2 L-46 7 L-57 10" fill="none" stroke="#79f2bd" strokeWidth="2" strokeLinecap="round" />
                   </g>
                 )}
-                {phase === 'crashed' && <text x="400" y="200" textAnchor="middle" fill="#ff657a" fontSize="22" fontWeight="700" letterSpacing="5">FLEW AWAY</text>}
               </svg>
 
               <div className={`multiplier-display ${phase === 'crashed' ? 'multiplier-crashed' : ''} ${phase === 'flying' ? 'multiplier-live' : ''} ${phase === 'cashed_out' ? 'multiplier-live' : ''}`} aria-live="polite">
