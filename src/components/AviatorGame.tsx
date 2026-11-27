@@ -277,7 +277,6 @@ export default function AviatorGame() {
         </a>
         <nav className="aviator-nav" aria-label="Main navigation">
           <a className="nav-active" href="#game">Crash</a>
-          <a href="#how-to-play">How to play</a>
         </nav>
         <div className="aviator-account-actions">
           {user.role === 'admin' && <button className="admin-open-button" type="button" onClick={() => setAdminOpen(true)}>ADMIN</button>}
