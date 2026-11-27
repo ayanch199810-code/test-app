@@ -1,0 +1,271 @@
+import { createHash, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
+import { createClient } from '@libsql/client'
+
+const scrypt = promisify(scryptCallback)
+const SESSION_DAYS = 30
+const STARTING_CREDITS_CENTS = 100_000
+const MAX_CREDITS_CENTS = 1_000_000_000
+
+if (!process.env.TURSO_DATABASE_URL && process.env.VERCEL) {
+  throw new Error('TURSO_DATABASE_URL is required when deployed on Vercel')
+}
+
+const client = createClient(process.env.TURSO_DATABASE_URL
+  ? { url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN }
+  : { url: 'file:data/aviator-turso.sqlite' })
+
+await client.executeMultiple(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user',
+  credits_cents INTEGER NOT NULL DEFAULT 100000,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  actor_user_id INTEGER,
+  amount_cents INTEGER NOT NULL,
+  balance_after_cents INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS game_rounds (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  stake_cents INTEGER NOT NULL,
+  crash_point REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'flying',
+  cashed_out_at REAL,
+  payout_cents INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS ledger_user_id_idx ON credit_ledger(user_id);
+CREATE INDEX IF NOT EXISTS round_user_idx ON game_rounds(user_id, created_at);
+`)
+
+const now = () => Date.now()
+
+function publicUser(row) {
+  if (!row) return null
+  return { id: Number(row.id), username: row.username, role: row.role,
+    credits: Number(row.credits_cents) / 100, isActive: Boolean(row.is_active), createdAt: Number(row.created_at) }
+}
+
+async function passwordHash(password) {
+  const salt = randomBytes(16)
+  const result = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+  return `scrypt$16384$8$1$${salt.toString('hex')}$${result.toString('hex')}`
+}
+
+async function verifyPassword(password, encoded) {
+  try {
+    const [scheme, n, r, p, saltHex, hashHex] = encoded.split('$')
+    if (scheme !== 'scrypt' || n !== '16384' || r !== '8' || p !== '1') return false
+    const actual = await scrypt(password, Buffer.from(saltHex, 'hex'), 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+    return timingSafeEqual(Buffer.from(hashHex, 'hex'), actual)
+  } catch { return false }
+}
+
+function digest(token) { return createHash('sha256').update(token).digest('hex') }
+function cents(value) { const number = Number(value); if (!Number.isFinite(number) || Math.abs(number) * 100 > MAX_CREDITS_CENTS) return null; return Math.round(number * 100) }
+
+async function getUserById(id) {
+  const result = await client.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [id] })
+  return publicUser(result.rows[0])
+}
+
+async function audit(userId, actorId, amountCents, balanceCents, reason, createdAt = now()) {
+  await client.execute({ sql: 'INSERT INTO credit_ledger (user_id, actor_user_id, amount_cents, balance_after_cents, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)', args: [userId, actorId, amountCents, balanceCents, reason, createdAt] })
+}
+
+export async function createUser(username, password, role = 'user') {
+  const createdAt = now()
+  const encoded = await passwordHash(password)
+  const transaction = await client.transaction('write')
+  try {
+    const inserted = await transaction.execute({ sql: 'INSERT INTO users (username, password_hash, role, credits_cents, is_active, created_at) VALUES (?, ?, ?, 100000, 1, ?)', args: [username, encoded, role, createdAt] })
+    const id = Number(inserted.lastInsertRowid)
+    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id, actor_user_id, amount_cents, balance_after_cents, reason, created_at) VALUES (?, ?, 100000, 100000, ?, ?)', args: [id, id, 'Welcome play credits', createdAt] })
+    await transaction.commit()
+    return getUserById(id)
+  } catch (error) { await transaction.rollback(); throw error }
+}
+
+export async function bootstrapAdmin(username, password) {
+  if (!username || !password) return
+  const existing = await client.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
+  if (existing.rows.length) return
+  if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(username) || password.length < 12 || password.length > 128) {
+    throw new Error('ADMIN_USERNAME must be 3-24 letters/numbers/._- and ADMIN_PASSWORD must be 12-128 characters')
+  }
+  return createUser(username, password, 'admin')
+}
+
+export async function authenticate(username, password) {
+  const result = await client.execute({ sql: 'SELECT * FROM users WHERE username = ? COLLATE NOCASE LIMIT 1', args: [username] })
+  const row = result.rows[0]
+  if (!row) return null
+  const valid = await verifyPassword(password, String(row.password_hash))
+  return valid && row.is_active ? publicUser(row) : null
+}
+
+export async function createSession(userId) {
+  const token = randomBytes(32).toString('base64url')
+  const timestamp = now()
+  await client.execute({ sql: 'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)', args: [digest(token), userId, timestamp + SESSION_DAYS * 86400000, timestamp] })
+  return { token, expiresAt: timestamp + SESSION_DAYS * 86400000 }
+}
+
+export async function getUserForSession(token) {
+  if (!token || token.length > 128) return null
+  const result = await client.execute({ sql: 'SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?', args: [digest(token), now()] })
+  const row = result.rows[0]
+  if (!row || !row.is_active) {
+    await client.execute({ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [digest(token)] })
+    return null
+  }
+  return publicUser(row)
+}
+
+export async function deleteSession(token) {
+  if (token) await client.execute({ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [digest(token)] })
+}
+
+export async function listUsers() {
+  const result = await client.execute('SELECT id, username, role, credits_cents, is_active, created_at FROM users ORDER BY created_at DESC')
+  return result.rows.map((row) => publicUser(row))
+}
+
+export async function adjustUserCredits(targetId, actorId, mode, amount, reason) {
+  const amountCents = cents(amount)
+  if (amountCents === null || (mode === 'adjust' && amountCents === 0) || !['set', 'adjust'].includes(mode)) return { error: 'invalid_amount' }
+  if (typeof reason !== 'string' || reason.length > 200) return { error: 'invalid_reason' }
+  const transaction = await client.transaction('write')
+  try {
+    const found = await transaction.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [targetId] })
+    if (!found.rows.length) { await transaction.rollback(); return { error: 'not_found' } }
+    const next = mode === 'set' ? amountCents : Number(found.rows[0].credits_cents) + amountCents
+    if (next < 0 || next > MAX_CREDITS_CENTS) { await transaction.rollback(); return { error: 'out_of_range' } }
+    const delta = next - Number(found.rows[0].credits_cents)
+    await transaction.execute({ sql: 'UPDATE users SET credits_cents = ? WHERE id = ?', args: [next, targetId] })
+    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id, actor_user_id, amount_cents, balance_after_cents, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)', args: [targetId, actorId, delta, next, reason || (mode === 'set' ? 'Admin set credits' : 'Admin credit adjustment'), now()] })
+    await transaction.commit()
+    return { user: await getUserById(targetId), delta: delta / 100 }
+  } catch (error) { await transaction.rollback(); throw error }
+}
+
+export async function setUserActive(targetId, actorId, isActive) {
+  const found = await client.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [targetId] })
+  if (!found.rows.length) return null
+  const user = found.rows[0]
+  if (user.role === 'admin' && !isActive) return { error: 'cannot_disable_admin' }
+  await client.execute({ sql: 'UPDATE users SET is_active = ? WHERE id = ?', args: [isActive ? 1 : 0, targetId] })
+  if (!isActive) await client.execute({ sql: 'DELETE FROM sessions WHERE user_id = ?', args: [targetId] })
+  await audit(targetId, actorId, 0, Number(user.credits_cents), isActive ? 'Admin reactivated account' : 'Admin suspended account')
+  return { user: await getUserById(targetId) }
+}
+
+export async function getUserLedger(userId, limit = 100) {
+  const result = await client.execute({ sql: `SELECT l.id,l.amount_cents,l.balance_after_cents,l.reason,l.created_at,a.username AS actor_username
+    FROM credit_ledger l LEFT JOIN users a ON a.id=l.actor_user_id WHERE l.user_id=? ORDER BY l.id DESC LIMIT ?`, args: [userId, limit] })
+  return result.rows.map((row) => ({ id: Number(row.id), amount: Number(row.amount_cents) / 100, balanceAfter: Number(row.balance_after_cents) / 100, reason: row.reason, actor: row.actor_username, createdAt: Number(row.created_at) }))
+}
+
+export async function refillUserCredits(userId) {
+  const found = await client.execute({ sql: 'SELECT * FROM users WHERE id=? AND is_active=1', args: [userId] })
+  if (!found.rows.length) return null
+  const active = await client.execute({ sql: "SELECT id FROM game_rounds WHERE user_id=? AND status='flying' LIMIT 1", args: [userId] })
+  if (active.rows.length) return { error: 'round_active' }
+  const delta = STARTING_CREDITS_CENTS - Number(found.rows[0].credits_cents)
+  await client.execute({ sql: 'UPDATE users SET credits_cents=? WHERE id=?', args: [STARTING_CREDITS_CENTS, userId] })
+  await audit(userId, userId, delta, STARTING_CREDITS_CENTS, 'Demo credit refill')
+  return { credits: 1000 }
+}
+
+export async function startGameRound(userId, stake) {
+  const stakeCents = cents(stake)
+  if (stakeCents === null || stakeCents <= 0) return { error: 'invalid_stake' }
+  const id = randomBytes(16).toString('hex')
+  const createdAt = now()
+  const draw = randomInt(0, 1000000) / 1000000
+  const crashPoint = Math.min(20, Math.max(1.01, Math.floor((1 / (1 - draw)) * 100) / 100))
+  const transaction = await client.transaction('write')
+  try {
+    const user = await transaction.execute({ sql: 'SELECT * FROM users WHERE id=? AND is_active=1', args: [userId] })
+    if (!user.rows.length) { await transaction.rollback(); return { error: 'not_found' } }
+    const active = await transaction.execute({ sql: "SELECT id FROM game_rounds WHERE user_id=? AND status='flying' LIMIT 1", args: [userId] })
+    if (active.rows.length) { await transaction.rollback(); return { error: 'round_active' } }
+    if (stakeCents > Number(user.rows[0].credits_cents)) { await transaction.rollback(); return { error: 'insufficient_credits' } }
+    const balanceCents = Number(user.rows[0].credits_cents) - stakeCents
+    await transaction.execute({ sql: 'UPDATE users SET credits_cents=? WHERE id=?', args: [balanceCents, userId] })
+    await transaction.execute({ sql: "INSERT INTO game_rounds (id,user_id,stake_cents,crash_point,status,created_at) VALUES (?,?,?,?, 'flying',?)", args: [id, userId, stakeCents, crashPoint, createdAt] })
+    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at) VALUES (?,?,?,?,?,?)', args: [userId, userId, -stakeCents, balanceCents, `Game stake · ${id}`, createdAt] })
+    await transaction.commit()
+    return { round: { id, stake: stakeCents / 100, startedAt: createdAt, status: 'flying' }, balance: balanceCents / 100 }
+  } catch (error) { await transaction.rollback(); throw error }
+}
+
+export async function getActiveGameRound(userId) {
+  const result = await client.execute({ sql: "SELECT id FROM game_rounds WHERE user_id=? AND status='flying' LIMIT 1", args: [userId] })
+  return result.rows.length ? getGameRound(userId, String(result.rows[0].id)) : null
+}
+
+export async function getGameRound(userId, roundId) {
+  const found = await client.execute({ sql: 'SELECT * FROM game_rounds WHERE id=? AND user_id=?', args: [roundId, userId] })
+  if (!found.rows.length) return null
+  const row = found.rows[0]
+  const user = await getUserById(userId)
+  if (row.status === 'flying') {
+    const multiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
+    if (multiplier >= Number(row.crash_point)) {
+      await client.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND status='flying'", args: [roundId] })
+      return { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: 'crashed', crashPoint: Number(row.crash_point), multiplier: Number(row.crash_point), balance: user?.credits }
+    }
+    return { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: 'flying', multiplier, balance: user?.credits }
+  }
+  return { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: row.status, crashPoint: Number(row.crash_point), multiplier: row.cashed_out_at === null ? Number(row.crash_point) : Number(row.cashed_out_at), payout: Number(row.payout_cents) / 100, balance: user?.credits }
+}
+
+export async function cashOutGameRound(userId, roundId) {
+  const found = await client.execute({ sql: 'SELECT * FROM game_rounds WHERE id=? AND user_id=?', args: [roundId, userId] })
+  if (!found.rows.length) return { error: 'not_found' }
+  const row = found.rows[0]
+  if (row.status !== 'flying') return { error: 'round_ended', round: await getGameRound(userId, roundId) }
+  const multiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
+  if (multiplier >= Number(row.crash_point)) {
+    await client.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND status='flying'", args: [roundId] })
+    return { error: 'crashed', round: await getGameRound(userId, roundId) }
+  }
+  const transaction = await client.transaction('write')
+  try {
+    const current = await transaction.execute({ sql: "SELECT * FROM game_rounds WHERE id=? AND user_id=? AND status='flying'", args: [roundId, userId] })
+    if (!current.rows.length) { await transaction.rollback(); return { error: 'round_ended', round: await getGameRound(userId, roundId) } }
+    const payoutCents = Math.floor(Number(row.stake_cents) * multiplier)
+    const user = await transaction.execute({ sql: 'SELECT credits_cents FROM users WHERE id=?', args: [userId] })
+    const balanceCents = Number(user.rows[0].credits_cents) + payoutCents
+    await transaction.execute({ sql: 'UPDATE users SET credits_cents=? WHERE id=?', args: [balanceCents, userId] })
+    await transaction.execute({ sql: "UPDATE game_rounds SET status='cashed_out',cashed_out_at=?,payout_cents=? WHERE id=?", args: [multiplier, payoutCents, roundId] })
+    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at) VALUES (?,?,?,?,?,?)', args: [userId, userId, payoutCents, balanceCents, `Game payout · ${roundId}`, now()] })
+    await transaction.commit()
+    return { round: { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: 'cashed_out', multiplier, payout: payoutCents / 100 }, balance: balanceCents / 100 }
+  } catch (error) { await transaction.rollback(); throw error }
+}
+
+export async function getGameHistory(userId, limit = 12) {
+  const result = await client.execute({ sql: "SELECT id,stake_cents,crash_point,status,cashed_out_at,payout_cents,created_at FROM game_rounds WHERE user_id=? AND status!='flying' ORDER BY created_at DESC LIMIT ?", args: [userId, limit] })
+  return result.rows.map((row) => ({ id: row.id, stake: Number(row.stake_cents) / 100, crashPoint: Number(row.crash_point), status: row.status, cashedOutAt: row.cashed_out_at === null ? null : Number(row.cashed_out_at), payout: Number(row.payout_cents) / 100, createdAt: Number(row.created_at) }))
+}
+
+export { getUserById }

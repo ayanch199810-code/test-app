@@ -38,3 +38,226 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
 .slip-btns { display:flex; gap:6px } .slip-btns button { flex:1; padding:6px; cursor:pointer }
 .status { background:#fff3cd; padding:6px; margin-bottom:6px } .status.err { background:#f8d7da }
 @media (max-width:800px) { .layout { grid-template-columns:1fr } }
+
+.aviator-page { min-height:100vh; background:#080d18; color:#e9f1fb; font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; padding-bottom:32px }
+.aviator-topbar { height:68px; display:flex; align-items:center; justify-content:space-between; padding:0 max(24px,calc((100vw - 1200px)/2)); border-bottom:1px solid rgba(173,195,225,.1); background:#0b1220 }
+.aviator-brand { color:#f4f8ff; display:flex; align-items:center; gap:9px; text-decoration:none; font-size:17px; font-weight:900; letter-spacing:1.4px }
+.aviator-brand span:last-child { color:#78edbb }
+.brand-mark { width:27px; height:27px; border-radius:9px; display:grid; place-items:center; background:#183d39; color:#78edbb; font-size:16px }
+.aviator-nav { height:100%; display:flex; align-items:center; gap:28px }
+.aviator-nav a { height:100%; display:grid; place-items:center; color:#8593a9; text-decoration:none; font-size:12px; font-weight:700; border-bottom:2px solid transparent }
+.aviator-nav a:hover,.aviator-nav a.nav-active { color:#e9f1fb }
+.aviator-nav a.nav-active { border-color:#78edbb }
+.credit-pill { display:flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid rgba(173,195,225,.13); border-radius:10px; background:#121c2c; font-size:13px; font-weight:800 }
+.credit-icon { color:#78edbb; font-size:16px }
+.credit-pill small { color:#75839a; font-size:9px; letter-spacing:1px; margin-left:3px }
+.game-shell { width:min(1120px,calc(100% - 40px)); margin:0 auto }
+.game-heading { display:flex; justify-content:space-between; align-items:center; gap:20px; padding:38px 0 25px }
+.eyebrow,.section-kicker { color:#8494ad; font-size:10px; font-weight:800; letter-spacing:1.6px }
+.live-dot { display:inline-block; width:7px; height:7px; margin-right:7px; border-radius:50%; background:#78edbb; box-shadow:0 0 10px rgba(120,237,187,.5) }
+.heading-separator { padding:0 8px; color:#43536a }
+.game-heading h1 { margin:8px 0 6px; color:#f4f8ff; font-size:clamp(28px,4vw,38px); line-height:1.1; letter-spacing:-1.6px }
+.game-heading h1 span { color:#78edbb }
+.game-heading p { margin:0; color:#8b9ab0; font-size:13px }
+.round-chip,.demo-chip,.history-count { padding:7px 10px; border:1px solid rgba(173,195,225,.13); border-radius:8px; background:#101a29; color:#8796ac; font-size:9px; font-weight:800; letter-spacing:1px; white-space:nowrap }
+.round-chip b { margin-left:5px; color:#dce7f5 }
+.game-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(270px,.8fr); gap:16px; align-items:stretch }
+.flight-card,.bet-card,.history-card,.how-to-card { border:1px solid rgba(173,195,225,.11); border-radius:15px; background:#0e1726; box-shadow:0 12px 35px rgba(0,0,0,.12) }
+.flight-card { min-width:0; overflow:hidden }
+.flight-card-top { min-height:52px; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:0 17px; border-bottom:1px solid rgba(173,195,225,.08) }
+.round-status { display:flex; align-items:center; gap:8px; color:#aab8ca; font-size:9px; font-weight:900; letter-spacing:1.3px }
+.status-dot { width:7px; height:7px; border-radius:50%; background:#e9b65b }
+.status-dot.ready { background:#80a8ce; box-shadow:0 0 8px rgba(128,168,206,.4) }
+.status-dot.flying { background:#78edbb; box-shadow:0 0 9px rgba(120,237,187,.6) }
+.status-dot.crashed { background:#ff657a }
+.recent-mini { color:#6f7f96; font-size:9px; letter-spacing:1px; white-space:nowrap }
+.recent-mini b { margin-left:6px; color:#b5c3d5; letter-spacing:.2px }
+.flight-chart { height:370px; position:relative; overflow:hidden; background:radial-gradient(ellipse at 60% 100%,rgba(24,62,60,.23),transparent 58%),linear-gradient(180deg,#0d1726,#0a1220) }
+.flight-crashed .flight-chart { background:radial-gradient(ellipse at 50% 65%,rgba(104,32,55,.16),transparent 55%),#0a1220 }
+.chart-grid { position:absolute; inset:0; width:100%; height:100% }
+.multiplier-display { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; pointer-events:none; text-shadow:0 4px 24px rgba(0,0,0,.48) }
+.multiplier-display strong { color:#f1f7ff; font-size:clamp(43px,8vw,72px); font-weight:800; letter-spacing:-3px; line-height:1 }
+.multiplier-display strong i { color:#78edbb; font-size:.55em; font-style:normal; margin-left:5px }
+.multiplier-display small { margin-bottom:11px; color:#91a0b5; font-size:9px; font-weight:900; letter-spacing:2px }
+.multiplier-display > strong { transform:translateY(-3px) }
+.multiplier-live strong { color:#9af4c9 }
+.multiplier-crashed strong,.multiplier-crashed strong i { color:#ff7184 }
+.multiplier-display:has(small) { padding-top:14px }
+.multiplier-display:has(small) strong { font-size:54px }
+.multiplier-display:has(small) strong i { color:#f1f7ff; font-size:.38em }
+.chart-hint { position:absolute; bottom:25px; left:12px; right:12px; color:#718198; text-align:center; font-size:11px }
+.flight-footer { min-height:44px; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:0 16px; border-top:1px solid rgba(173,195,225,.08); color:#8090a7; font-size:10px }
+.footer-icon { color:#78edbb; margin-right:6px; font-size:15px }
+.round-count { color:#62718a; font-size:9px; font-weight:800; letter-spacing:1px; white-space:nowrap }
+.bet-card { display:flex; flex-direction:column; padding:18px }
+.bet-card-heading,.history-title { display:flex; justify-content:space-between; align-items:center; gap:12px }
+.bet-card-heading h2,.history-title h2,.how-to-card h2 { margin:5px 0 0; color:#eef4fc; font-size:17px; letter-spacing:-.3px }
+.demo-chip { padding:6px 8px; color:#78edbb; background:rgba(120,237,187,.08); border-color:rgba(120,237,187,.16); font-size:8px }
+.stake-label { display:flex; justify-content:space-between; margin:24px 0 8px; color:#d6e0ed; font-size:11px; font-weight:700 }
+.stake-label span { color:#718198; font-size:9px; letter-spacing:.9px }
+.stake-input-wrap { display:grid; grid-template-columns:40px 1fr 40px; height:46px; border:1px solid rgba(173,195,225,.17); border-radius:9px; overflow:hidden; background:#09111d }
+.stake-input-wrap input { width:100%; min-width:0; border:0; outline:0; background:transparent; color:#f1f7ff; text-align:center; font-size:18px; font-weight:800; appearance:textfield }
+.stake-input-wrap input::-webkit-inner-spin-button,.stake-input-wrap input::-webkit-outer-spin-button { margin:0; appearance:none }
+.step-button { border:0; background:#131f30; color:#a9b8cb; font-size:18px; cursor:pointer }
+.step-button:hover:not(:disabled) { background:#1b2b40; color:#fff }
+.step-button:disabled { opacity:.4; cursor:not-allowed }
+.quick-stakes { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; margin-top:9px }
+.quick-stakes button { height:31px; border:1px solid rgba(173,195,225,.1); border-radius:7px; background:#131e2e; color:#a2b1c5; font-size:10px; font-weight:700; cursor:pointer }
+.quick-stakes button:hover:not(:disabled),.quick-stakes button.quick-selected { border-color:rgba(120,237,187,.45); background:rgba(120,237,187,.09); color:#9af4c9 }
+.quick-stakes button:disabled { opacity:.5; cursor:not-allowed }
+.action-button { width:100%; min-height:49px; display:flex; justify-content:center; align-items:center; gap:10px; margin-top:20px; padding:0 14px; border:0; border-radius:9px; font-size:11px; font-weight:900; letter-spacing:.8px; cursor:pointer; transition:transform .15s,filter .15s }
+.action-button:hover:not(:disabled) { filter:brightness(1.08); transform:translateY(-1px) }
+.action-button:disabled { opacity:.42; cursor:not-allowed }
+.bet-button { background:linear-gradient(135deg,#83f2bd,#4bd49f); color:#06231a }
+.bet-button span { font-size:17px }
+.cashout-button { flex-direction:column; gap:3px; background:linear-gradient(135deg,#ffd67c,#f0ad43); color:#372303; min-height:56px }
+.cashout-button span { font-size:10px; letter-spacing:.2px }
+.bet-locked { display:flex; align-items:center; gap:10px; min-height:58px; margin-top:20px; padding:10px; border:1px solid rgba(120,237,187,.2); border-radius:9px; background:rgba(120,237,187,.06) }
+.lock-icon { display:grid; place-items:center; width:28px; height:28px; border-radius:50%; background:rgba(120,237,187,.14); color:#78edbb; font-weight:900 }
+.bet-locked div,.flight-note { display:flex; flex-direction:column; gap:4px }
+.bet-locked b,.flight-note b { color:#9af4c9; font-size:10px; letter-spacing:.7px }
+.bet-locked small,.flight-note small { color:#8494aa; font-size:10px }
+.flight-note { justify-content:center; min-height:56px; margin-top:20px; color:#c1ccda; font-size:11px; text-align:center }
+.flight-note small { font-size:10px }
+.result-box { display:flex; flex-direction:column; gap:5px; margin-top:20px; padding:12px; border:1px solid rgba(255,101,122,.18); border-radius:9px; background:rgba(255,101,122,.06); text-align:center }
+.result-box b { color:#ff8190; font-size:10px; letter-spacing:1px }
+.result-box span { color:#aab6c6; font-size:11px }
+.result-box.result-win { border-color:rgba(120,237,187,.2); background:rgba(120,237,187,.06) }
+.result-box.result-win b { color:#78edbb }
+.balance-row { display:flex; justify-content:space-between; align-items:center; margin-top:auto; padding-top:19px; color:#8190a4; font-size:10px }
+.balance-row b { color:#dce7f5; font-size:11px }
+.balance-row b:first-letter { color:#78edbb }
+.reset-button { align-self:flex-start; margin-top:13px; padding:0; border:0; background:none; color:#8190a4; font-size:10px; cursor:pointer }
+.reset-button:hover:not(:disabled) { color:#dce7f5 }
+.reset-button:disabled { opacity:.4; cursor:not-allowed }
+.play-only-note { margin:12px 0 0; color:#5f6e82; font-size:9px; line-height:1.45 }
+.history-card { margin-top:16px; padding:17px 18px }
+.history-title h2 { font-size:15px }
+.history-count { padding:5px 7px; font-size:8px }
+.history-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:15px }
+.history-multiplier { min-width:70px; padding:8px 10px; border-radius:7px; text-align:center; font-size:11px; font-weight:800; letter-spacing:.2px }
+.history-low { color:#ff8b9a; background:rgba(255,101,122,.1) }
+.history-mid { color:#9bd9ff; background:rgba(105,184,239,.1) }
+.history-high { color:#91f0c1; background:rgba(120,237,187,.1) }
+.how-to-card { display:grid; grid-template-columns:42px minmax(0,1fr) minmax(180px,.65fr); align-items:center; gap:15px; margin-top:16px; padding:18px }
+.how-icon { width:38px; height:38px; display:grid; place-items:center; border-radius:11px; background:rgba(120,237,187,.1); color:#78edbb; font-size:19px }
+.how-to-card h2 { margin:0 0 5px; font-size:13px }
+.how-to-card p { margin:0; color:#8392a8; font-size:10px; line-height:1.65 }
+.fairness-note { display:flex; flex-direction:column; gap:5px; padding-left:16px; border-left:1px solid rgba(173,195,225,.12) }
+.fairness-note b { color:#78edbb; font-size:9px; letter-spacing:1px }
+.fairness-note span { color:#8392a8; font-size:9px; line-height:1.5 }
+.aviator-footer { padding-top:24px; color:#59677c; text-align:center; font-size:8px; font-weight:800; letter-spacing:1.4px }
+.aviator-footer span { margin:0 5px; color:#78edbb }
+.ready-route { animation:route-drift 5s linear infinite }
+.ready-plane { animation:plane-idle 2.8s ease-in-out infinite }
+.plane-propeller { transform-origin:52px 4px; animation:propeller-spin .35s linear infinite }
+.airborne-plane { filter:drop-shadow(0 3px 8px rgba(120,237,187,.4)) }
+.plane-exhaust { animation:exhaust-flicker .2s ease-in-out infinite alternate }
+.ready-display { color:#91a9bf!important; font-size:44px!important; letter-spacing:0!important; animation:ready-glow 2.2s ease-in-out infinite }
+.multiplier-display > span { margin-top:8px; color:#90a0b5; font-size:10px; text-shadow:none }
+.next-round-button { margin-top:11px }
+.aviator-account-actions { display:flex; align-items:center; gap:9px }
+.account-user-button,.admin-open-button { padding:8px 10px; border:1px solid rgba(173,195,225,.13); border-radius:8px; background:#101a29; color:#b8c5d6; font-size:10px; font-weight:800; cursor:pointer }
+.account-user-button:hover,.admin-open-button:hover { border-color:rgba(120,237,187,.4); color:#e8fff4 }
+.account-user-button span { margin-left:5px; color:#78edbb }
+.admin-open-button { color:#78edbb; letter-spacing:1px }
+.game-server-error { margin:-12px 0 15px; padding:10px 12px; border:1px solid rgba(255,101,122,.24); border-radius:8px; background:rgba(255,101,122,.09); color:#ffacb7; font-size:11px }
+.account-page { min-height:100vh; display:grid; place-items:center; padding:22px; background:radial-gradient(ellipse at 50% 0,rgba(32,77,73,.2),transparent 50%),#080d18; color:#e9f1fb; font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+.account-card { width:min(430px,100%); padding:30px; border:1px solid rgba(173,195,225,.13); border-radius:16px; background:#0e1726; box-shadow:0 18px 60px rgba(0,0,0,.3) }
+.account-brand { width:max-content; margin-bottom:30px }
+.account-eyebrow { color:#78edbb; font-size:9px; font-weight:900; letter-spacing:1.6px }
+.account-card h1 { margin:8px 0; color:#f4f8ff; font-size:27px; letter-spacing:-.7px }
+.account-intro { margin:0 0 23px; color:#8c9bb0; font-size:12px; line-height:1.6 }
+.account-form { display:flex; flex-direction:column; gap:8px }
+.account-form label,.admin-adjust-form label { margin-top:7px; color:#c8d3e1; font-size:10px; font-weight:800 }
+.account-form label span,.admin-adjust-form label span { float:right; color:#75849a; font-size:9px; font-weight:500 }
+.account-form input,.admin-adjust-form input,.admin-adjust-form select { width:100%; min-height:42px; padding:0 12px; border:1px solid rgba(173,195,225,.14); border-radius:8px; outline:0; background:#09111d; color:#edf4fc; font:inherit; font-size:12px }
+.account-form input:focus,.admin-adjust-form input:focus,.admin-adjust-form select:focus { border-color:rgba(120,237,187,.55); box-shadow:0 0 0 2px rgba(120,237,187,.08) }
+.account-form input::placeholder,.admin-adjust-form input::placeholder { color:#596a80 }
+.account-submit { margin-top:11px }
+.account-switch { display:block; margin:18px auto 0; padding:6px; border:0; background:none; color:#92dabc; font-size:11px; font-weight:700; cursor:pointer }
+.account-switch:hover { color:#bcf5dc }
+.account-demo-note { display:flex; flex-direction:column; gap:5px; margin-top:22px; padding-top:16px; border-top:1px solid rgba(173,195,225,.1) }
+.account-demo-note b { color:#78edbb; font-size:8px; letter-spacing:1.2px }
+.account-demo-note span { color:#75849a; font-size:9px; line-height:1.55 }
+.account-error { padding:9px 10px; border:1px solid rgba(255,101,122,.23); border-radius:7px; background:rgba(255,101,122,.09); color:#ffabb7; font-size:10px; line-height:1.5 }
+.account-loading { color:#9cacbf; text-align:center; font-size:13px }
+.admin-overlay { position:fixed; z-index:20; inset:0; display:grid; place-items:center; padding:16px; background:rgba(1,5,12,.76); backdrop-filter:blur(8px) }
+.admin-panel { width:min(1060px,100%); max-height:min(90vh,850px); overflow:auto; padding:22px; border:1px solid rgba(173,195,225,.15); border-radius:15px; background:#0b1422; color:#e9f1fb; box-shadow:0 25px 100px rgba(0,0,0,.5) }
+.admin-header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px }
+.admin-header h2 { margin:5px 0 0; color:#f0f5fb; font-size:23px; letter-spacing:-.6px }
+.admin-close { width:34px; height:34px; border:1px solid rgba(173,195,225,.13); border-radius:8px; background:#111e2f; color:#bac7d6; font-size:23px; cursor:pointer }
+.admin-close:hover { color:#fff; border-color:rgba(120,237,187,.4) }
+.admin-disclaimer { margin:8px 0 16px; color:#8494a9; font-size:10px }
+.admin-notice { margin-bottom:11px; padding:9px 11px; border:1px solid rgba(120,237,187,.2); border-radius:7px; background:rgba(120,237,187,.07); color:#a0f1cc; font-size:10px }
+.admin-user-list { overflow:hidden; border:1px solid rgba(173,195,225,.11); border-radius:10px; background:#0d1828 }
+.admin-list-heading { display:flex; justify-content:space-between; padding:11px 13px; border-bottom:1px solid rgba(173,195,225,.09); color:#74849a; font-size:8px; letter-spacing:1px }
+.admin-list-heading b { color:#a6b4c6 }
+.admin-user-row { display:flex; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid rgba(173,195,225,.06) }
+.admin-user-row:last-child { border-bottom:0 }
+.admin-user-selected { background:rgba(120,237,187,.045) }
+.admin-user-select { min-width:0; flex:1; display:flex; align-items:center; gap:10px; padding:4px; border:0; background:none; color:inherit; text-align:left; cursor:pointer }
+.admin-avatar { width:30px; height:30px; flex:none; display:grid; place-items:center; border-radius:9px; background:#183d39; color:#9af4c9; font-size:12px; font-weight:900 }
+.admin-username { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px }
+.admin-username b { overflow:hidden; color:#e3edf8; font-size:11px; text-overflow:ellipsis }
+.admin-username small,.admin-user-select > strong small { color:#76869c; font-size:8px; font-weight:500 }
+.admin-user-select > strong { color:#a9f0cf; font-size:10px; white-space:nowrap }
+.admin-status-button { padding:6px 7px; border:1px solid rgba(255,101,122,.16); border-radius:6px; background:rgba(255,101,122,.06); color:#e895a1; font-size:7px; font-weight:900; letter-spacing:.5px; cursor:pointer }
+.admin-status-button.is-suspended { border-color:rgba(120,237,187,.2); background:rgba(120,237,187,.07); color:#8fe2ba }
+.admin-empty { padding:14px; color:#75849a; font-size:10px; text-align:center }
+.admin-lower-grid { display:grid; grid-template-columns:minmax(230px,.8fr) minmax(0,1.2fr); gap:14px; margin-top:14px }
+.admin-adjust-form,.admin-ledger { min-width:0; padding:14px; border:1px solid rgba(173,195,225,.11); border-radius:10px; background:#0d1828 }
+.admin-adjust-form { display:flex; flex-direction:column; gap:7px }
+.admin-adjust-form h3,.admin-ledger h3 { margin:5px 0 6px; color:#e7eff9; font-size:12px }
+.admin-adjust-form h3 span { color:#8392a8; font-size:9px; font-weight:500 }
+.admin-adjust-form select { appearance:auto }
+.admin-submit { min-height:40px; margin-top:6px; font-size:9px }
+.ledger-list { max-height:270px; overflow:auto }
+.ledger-row { display:flex; justify-content:space-between; gap:10px; padding:10px 2px; border-bottom:1px solid rgba(173,195,225,.07) }
+.ledger-row:last-child { border-bottom:0 }
+.ledger-row > div { min-width:0; display:flex; flex-direction:column; gap:4px }
+.ledger-row b { overflow:hidden; color:#c7d2e0; font-size:9px; font-weight:700; text-overflow:ellipsis; white-space:nowrap }
+.ledger-row small { color:#78879c; font-size:8px }
+.ledger-row > span { flex:none; font-size:9px; font-weight:800; text-align:right; white-space:nowrap }
+.ledger-row > span small { display:block; margin-top:3px }
+.ledger-positive { color:#83dfb2 }
+.ledger-negative { color:#ff9daa }
+@keyframes plane-idle { 0%,100% { translate:0 0 } 50% { translate:0 -7px } }
+@keyframes propeller-spin { to { transform:rotate(360deg) } }
+@keyframes exhaust-flicker { from { opacity:.45; transform:translateX(0) } to { opacity:1; transform:translateX(-3px) } }
+@keyframes route-drift { to { stroke-dashoffset:-56 } }
+@keyframes ready-glow { 50% { opacity:.55; text-shadow:0 0 22px rgba(120,237,187,.3) } }
+@media (prefers-reduced-motion:reduce) {
+	*,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important }
+}
+@media (max-width:760px) {
+	.aviator-topbar { height:60px; padding:0 16px }
+	.aviator-nav { gap:16px }
+	.aviator-nav a { font-size:10px }
+		.admin-open-button { padding:7px 8px; font-size:8px }
+		.account-user-button { max-width:76px; overflow:hidden; padding:7px 8px; text-overflow:ellipsis; white-space:nowrap }
+	.credit-pill { gap:5px; padding:7px 8px; font-size:11px }
+	.credit-pill small { display:none }
+	.game-shell { width:calc(100% - 28px) }
+	.game-heading { padding-top:27px }
+	.game-heading p { max-width:290px; font-size:11px; line-height:1.5 }
+	.game-grid { grid-template-columns:1fr }
+		.admin-lower-grid { grid-template-columns:1fr }
+		.admin-panel { padding:15px }
+	.flight-chart { height:320px }
+	.bet-card { min-height:340px }
+	.how-to-card { grid-template-columns:38px minmax(0,1fr) }
+	.fairness-note { grid-column:2; padding:11px 0 0; border-left:0; border-top:1px solid rgba(173,195,225,.12) }
+}
+@media (max-width:420px) {
+	.aviator-nav { gap:10px }
+	.aviator-nav a { font-size:9px }
+		.aviator-account-actions { gap:5px }
+		.account-user-button { max-width:60px; font-size:9px }
+	.game-heading { align-items:flex-start }
+	.round-chip { margin-top:3px; padding:6px 7px; font-size:8px }
+	.flight-card-top { align-items:flex-start; flex-direction:column; justify-content:center; padding:9px 13px }
+	.recent-mini { font-size:8px }
+	.flight-chart { height:285px }
+	.flight-footer { align-items:flex-start; flex-direction:column; justify-content:center; gap:4px; padding:8px 13px; font-size:9px }
+}

@@ -1,0 +1,368 @@
+import { useEffect, useRef, useState } from 'react'
+import AccountAccess, { type Account } from './AccountAccess'
+import AdminPanel from './AdminPanel'
+
+type Phase = 'ready' | 'flying' | 'crashed'
+type RoundBet = { stake: number; cashedOut: boolean; payout: number }
+type GameRound = { id: string; stake: number; startedAt: number; status: 'flying' | 'cashed_out' | 'crashed'; multiplier?: number; crashPoint?: number; payout?: number; balance?: number }
+
+const QUICK_STAKES = [25, 50, 100, 250]
+
+function formatCredits(value: number) {
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value)
+}
+
+export default function AviatorGame() {
+  const [phase, setPhase] = useState<Phase>('ready')
+  const [user, setUser] = useState<Account | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [serverError, setServerError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [stakeInput, setStakeInput] = useState('50')
+  const [multiplier, setMultiplier] = useState(1)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [crashPoint, setCrashPoint] = useState<number | null>(null)
+  const [currentBet, setCurrentBet] = useState<RoundBet | null>(null)
+  const [history, setHistory] = useState<number[]>([])
+  const [round, setRound] = useState(1)
+  const [currentRound, setCurrentRound] = useState<GameRound | null>(null)
+  const elapsedRef = useRef(0)
+  const multiplierRef = useRef(1)
+  const crashPointRef = useRef<number | null>(null)
+  const betRef = useRef<RoundBet | null>(null)
+  const balance = user?.credits ?? 0
+
+  const loadAccountData = async (account: Account) => {
+    setUser(account)
+    setServerError('')
+    try {
+      const [activeResponse, historyResponse] = await Promise.all([
+        fetch('/api/game/active'),
+        fetch('/api/game/history'),
+      ])
+      if (!activeResponse.ok || !historyResponse.ok) throw new Error('Could not load your saved game data.')
+      const activeData = await activeResponse.json()
+      const historyData = await historyResponse.json()
+      const rounds = historyData.rounds as Array<{ crashPoint: number }>
+      setHistory(rounds.map((entry) => entry.crashPoint))
+      setRound(rounds.length + 1)
+      const active = activeData.round as GameRound | null
+      if (active) {
+        setCurrentRound(active)
+        setCurrentBet({ stake: active.stake, cashedOut: false, payout: 0 })
+        betRef.current = { stake: active.stake, cashedOut: false, payout: 0 }
+        if (active.status === 'crashed') {
+          setCrashPoint(active.crashPoint ?? 1.01)
+          setMultiplier(active.crashPoint ?? 1.01)
+          setPhase('crashed')
+        } else {
+          setMultiplier(active.multiplier ?? 1)
+          setPhase('flying')
+        }
+      } else {
+        setCurrentRound(null)
+        setCurrentBet(null)
+        betRef.current = null
+        setPhase('ready')
+      }
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Could not load your saved game data.')
+    }
+  }
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then(async (response) => {
+        if (!response.ok) return null
+        const body = await response.json()
+        return body.user as Account
+      })
+      .then((account) => account ? loadAccountData(account) : setUser(null))
+      .catch(() => setUser(null))
+      .finally(() => setAuthLoading(false))
+  }, [])
+
+  const logout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
+    setUser(null)
+    setCurrentBet(null)
+    setCurrentRound(null)
+    betRef.current = null
+    setPhase('ready')
+  }
+
+  const launchFlight = async () => {
+    if (phase !== 'ready' || !user || !Number.isFinite(stake) || stake <= 0 || stake > balance) return
+    setBusy(true)
+    setServerError('')
+    try {
+      const response = await fetch('/api/game/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stake }),
+      })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error || 'Could not start the flight.')
+      const bet = { stake: body.round.stake as number, cashedOut: false, payout: 0 }
+      const startedRound = body.round as GameRound
+      setUser({ ...user, credits: body.balance as number })
+      setCurrentRound(startedRound)
+      setCurrentBet(bet)
+      betRef.current = bet
+      elapsedRef.current = 0
+      multiplierRef.current = 1
+      crashPointRef.current = null
+      setCrashPoint(null)
+      setMultiplier(1)
+      setElapsedSeconds(0)
+      setPhase('flying')
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Could not start the flight.')
+      if (error instanceof Error && error.message.includes('Sign in')) setUser(null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (phase !== 'flying' || !currentRound) return
+
+    let checking = false
+    const timer = window.setInterval(() => {
+      const elapsed = Math.max(0, (Date.now() - currentRound.startedAt) / 1000)
+      const nextMultiplier = Math.exp(elapsed / 8.5)
+      elapsedRef.current = elapsed
+      multiplierRef.current = nextMultiplier
+      setMultiplier(nextMultiplier)
+      setElapsedSeconds(elapsed)
+    }, 50)
+
+    const statusTimer = window.setInterval(async () => {
+      if (checking) return
+      checking = true
+      try {
+        const response = await fetch(`/api/game/${currentRound.id}`)
+        const body = await response.json()
+        if (!response.ok) throw new Error(body.error || 'Could not check the flight.')
+        const latest = body.round as GameRound
+        if (latest.status === 'crashed') {
+          const point = latest.crashPoint ?? latest.multiplier ?? multiplierRef.current
+          crashPointRef.current = point
+          setCrashPoint(point)
+          setMultiplier(point)
+          setCurrentRound(latest)
+          setUser((previous) => previous ? { ...previous, credits: latest['balance'] ?? previous.credits } : previous)
+          setHistory((previous) => [point, ...previous].slice(0, 12))
+          setPhase('crashed')
+        }
+      } catch (error) {
+        setServerError(error instanceof Error ? error.message : 'Could not check the flight.')
+      } finally {
+        checking = false
+      }
+    }, 350)
+
+    return () => {
+      window.clearInterval(timer)
+      window.clearInterval(statusTimer)
+    }
+  }, [phase, currentRound])
+
+  const stake = Number(stakeInput)
+  const canPlaceBet = phase === 'ready' && !currentBet && !busy && Number.isFinite(stake) && stake > 0 && stake <= balance
+
+  const nextRound = () => {
+    if (phase !== 'crashed') return
+    betRef.current = null
+    setCurrentBet(null)
+    setCurrentRound(null)
+    crashPointRef.current = null
+    setMultiplier(1)
+    setElapsedSeconds(0)
+    setRound((previous) => previous + 1)
+    setPhase('ready')
+  }
+
+  const cashOut = async () => {
+    const bet = betRef.current
+    if (phase !== 'flying' || !bet || bet.cashedOut || !currentRound || busy) return
+    setBusy(true)
+    setServerError('')
+    try {
+      const response = await fetch(`/api/game/${currentRound.id}/cashout`, { method: 'POST' })
+      const body = await response.json()
+      if (body.round?.status === 'crashed') {
+        const point = body.round.crashPoint as number
+        crashPointRef.current = point
+        setCrashPoint(point)
+        setMultiplier(point)
+        setCurrentRound(body.round as GameRound)
+        setUser((previous) => previous ? { ...previous, credits: body.round.balance as number } : previous)
+        setHistory((previous) => [point, ...previous].slice(0, 12))
+        setPhase('crashed')
+        throw new Error(body.error || 'The plane flew away before cash-out reached the server.')
+      }
+      if (!response.ok) throw new Error(body.error || 'Could not cash out.')
+      const settledBet = { ...bet, cashedOut: true, payout: body.round.payout as number }
+      betRef.current = settledBet
+      setCurrentBet(settledBet)
+      setCurrentRound(body.round as GameRound)
+      setUser((previous) => previous ? { ...previous, credits: body.balance as number } : previous)
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Could not cash out.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const resetCredits = async () => {
+    if (phase === 'flying' || busy) return
+    setBusy(true)
+    setServerError('')
+    try {
+      const response = await fetch('/api/credits/refill', { method: 'POST' })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error || 'Could not refill demo credits.')
+      setUser((previous) => previous ? { ...previous, credits: body.credits as number } : previous)
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Could not refill demo credits.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const chartX = 46 + Math.min(elapsedSeconds / 14, 1) * 700
+  const chartY = Math.max(54, 315 - Math.log(multiplier) * 62)
+  const curve = `M 46 315 C ${Math.max(100, chartX * 0.42)} 315, ${Math.max(140, chartX * 0.68)} ${chartY + 45}, ${chartX} ${chartY}`
+  const isWon = currentBet?.cashedOut === true
+
+  if (authLoading) return <main className="account-page"><section className="account-card account-loading">Loading your saved game…</section></main>
+  if (!user) return <AccountAccess onAuthenticated={(account) => { void loadAccountData(account) }} />
+
+  return (
+    <main className="aviator-page">
+      <header className="aviator-topbar">
+        <a className="aviator-brand" href="#game" aria-label="Aviator home">
+          <span className="brand-mark">✦</span> SKY<span>HIGH</span>
+        </a>
+        <nav className="aviator-nav" aria-label="Main navigation">
+          <a className="nav-active" href="#game">Crash</a>
+          <a href="#how-to-play">How to play</a>
+        </nav>
+        <div className="aviator-account-actions">
+          {user.role === 'admin' && <button className="admin-open-button" type="button" onClick={() => setAdminOpen(true)}>ADMIN</button>}
+          <div className="credit-pill"><span className="credit-icon">◈</span> {formatCredits(balance)} <small>PLAY CREDITS</small></div>
+          <button className="account-user-button" type="button" onClick={() => void logout()} title="Sign out">{user.username} <span>↗</span></button>
+        </div>
+      </header>
+
+      <section className="game-shell" id="game">
+        <div className="game-heading">
+          <div>
+            <div className="eyebrow"><span className="live-dot" /> ARCADE MODE <span className="heading-separator">/</span> NO REAL MONEY</div>
+            <h1>Take off. <span>Cash out.</span></h1>
+            <p>A little timing game with pretend credits. See how high you can fly.</p>
+          </div>
+          <div className="round-chip">ROUND <b>#{String(round).padStart(3, '0')}</b></div>
+        </div>
+        {serverError && <div className="game-server-error" role="alert">{serverError}</div>}
+
+        <div className="game-grid">
+          <section className={`flight-card ${phase === 'crashed' ? 'flight-crashed' : ''}`} aria-label="Crash game round">
+            <div className="flight-card-top">
+              <div className="round-status"><span className={`status-dot ${phase}`} />{phase === 'ready' ? 'PLANE READY' : phase === 'flying' ? 'IN FLIGHT' : 'FLIGHT ENDED'}</div>
+              <div className="recent-mini">LAST <b>{history.slice(0, 3).map((value) => `${value.toFixed(2)}×`).join('   ')}</b></div>
+            </div>
+
+            <div className="flight-chart">
+              <svg className="chart-grid" viewBox="0 0 800 360" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <pattern id="chart-grid-pattern" width="64" height="52" patternUnits="userSpaceOnUse">
+                    <path d="M 64 0 L 0 0 0 52" fill="none" stroke="rgba(162,185,219,.09)" strokeWidth="1" />
+                  </pattern>
+                  <linearGradient id="flight-fill" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stopColor="#79f2bd" stopOpacity=".23" />
+                    <stop offset="100%" stopColor="#79f2bd" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <rect width="800" height="360" fill="url(#chart-grid-pattern)" />
+                {phase === 'ready' && <path className="ready-route" d="M 76 292 C 165 260 219 218 322 214" fill="none" stroke="#52718d" strokeWidth="2" strokeDasharray="5 9" />}
+                {phase === 'ready' && <path d="M 48 316 L 250 316" fill="none" stroke="#52647c" strokeWidth="2" strokeDasharray="13 11" />}
+                {phase === 'flying' && <path d={`${curve} L ${chartX} 360 L 46 360 Z`} fill="url(#flight-fill)" />}
+                <path d={phase === 'flying' ? curve : phase === 'crashed' ? 'M 46 315 L 755 315' : 'M 46 315 L 250 315'} fill="none" stroke={phase === 'crashed' ? '#ff657a' : phase === 'flying' ? '#79f2bd' : '#58718f'} strokeWidth="3" strokeLinecap="round" />
+                {phase === 'ready' && (
+                  <g className="ready-plane" transform="translate(148 271) rotate(-5)">
+                    <circle r="31" fill="#79f2bd" opacity=".07" />
+                    <path d="M-48 5 L-22 0 L-7-22 Q-4-26 0-22 L-8-1 L20-4 L31-15 Q35-17 37-14 L31-2 L46 1 Q50 3 46 6 L30 8 L36 18 Q37 22 33 21 L19 12 L-8 12 L0 27 Q-2 31-6 28 L-24 12 L-47 10 Q-54 9-48 5Z" fill="#a2f5d2" stroke="#d7ffec" strokeWidth="1.5" strokeLinejoin="round" />
+                    <circle cx="7" cy="4" r="2" fill="#164c40" />
+                    <path className="plane-propeller" d="M49-5 L55 4 L49 13" fill="none" stroke="#78edbb" strokeWidth="2" strokeLinecap="round" />
+                  </g>
+                )}
+                {phase === 'flying' && (
+                  <g className="airborne-plane" transform={`translate(${chartX} ${chartY}) rotate(-17)`}>
+                    <circle r="17" fill="#79f2bd" opacity=".14" />
+                    <path d="M-38 4 L-18 0 L-6-18 Q-3-21 0-18 L-7-2 L14-4 L23-13 Q27-15 29-12 L25-2 L38 0 Q42 2 38 5 L25 7 L29 16 Q30 19 26 18 L14 10 L-7 10 L0 22 Q-1 25-5 22 L-19 10 L-37 8 Q-42 7-38 4Z" fill="#a2f5d2" stroke="#e1fff0" strokeWidth="1.5" strokeLinejoin="round" />
+                    <circle cx="5" cy="3" r="1.7" fill="#164c40" />
+                    <path className="plane-exhaust" d="M-43 5 L-55 2 L-46 7 L-57 10" fill="none" stroke="#79f2bd" strokeWidth="2" strokeLinecap="round" />
+                  </g>
+                )}
+                {phase === 'crashed' && <text x="400" y="200" textAnchor="middle" fill="#ff657a" fontSize="22" fontWeight="700" letterSpacing="5">FLEW AWAY</text>}
+              </svg>
+
+              <div className={`multiplier-display ${phase === 'crashed' ? 'multiplier-crashed' : ''} ${phase === 'flying' ? 'multiplier-live' : ''}`} aria-live="polite">
+                {phase === 'ready' ? <><small>YOUR PLANE IS READY</small><strong className="ready-display">✦</strong><span>Set your stake and launch when you’re ready</span></> : phase === 'crashed' ? <><small>CRASHED AT</small><strong>{(crashPoint ?? multiplier).toFixed(2)}<i>×</i></strong></> : <strong>{multiplier.toFixed(2)}<i>×</i></strong>}
+              </div>
+              {phase === 'ready' && <div className="chart-hint">The flight starts only when you place a stake</div>}
+              {phase === 'crashed' && <div className="chart-hint">Review your result, then choose when to fly again</div>}
+            </div>
+
+            <div className="flight-footer">
+              <span><span className="footer-icon">⌁</span> Multiplier rises until the plane flies away</span>
+              <span className="round-count">{history.length} RECENT ROUNDS</span>
+            </div>
+          </section>
+
+          <aside className="bet-card" aria-label="Play credits controls">
+            <div className="bet-card-heading"><div><span className="section-kicker">YOUR FLIGHT</span><h2>Place a stake</h2></div><span className="demo-chip">DEMO</span></div>
+
+            <label className="stake-label" htmlFor="stake-input">Stake <span>PLAY CREDITS</span></label>
+            <div className="stake-input-wrap">
+              <button type="button" className="step-button" aria-label="Decrease stake" onClick={() => setStakeInput(String(Math.max(1, (Number(stakeInput) || 1) - 10)))} disabled={phase !== 'ready' || Boolean(currentBet)}>−</button>
+              <input id="stake-input" type="number" min="1" max={balance} step="10" value={stakeInput} onChange={(event) => setStakeInput(event.target.value)} disabled={phase !== 'ready' || Boolean(currentBet)} />
+              <button type="button" className="step-button" aria-label="Increase stake" onClick={() => setStakeInput(String(Math.min(balance, (Number(stakeInput) || 0) + 10)))} disabled={phase !== 'ready' || Boolean(currentBet)}>+</button>
+            </div>
+            <div className="quick-stakes" aria-label="Quick stake amounts">
+              {QUICK_STAKES.map((amount) => <button type="button" key={amount} className={Number(stakeInput) === amount ? 'quick-selected' : ''} onClick={() => setStakeInput(String(amount))} disabled={phase !== 'ready' || Boolean(currentBet)}>{amount}</button>)}
+            </div>
+
+            {phase === 'ready' && <button type="button" className="action-button bet-button" onClick={() => void launchFlight()} disabled={!canPlaceBet}>{busy ? 'STARTING FLIGHT…' : stake > balance ? 'NOT ENOUGH CREDITS' : 'PLACE STAKE & TAKE OFF'} <span>↗</span></button>}
+            {phase === 'flying' && currentBet && !currentBet.cashedOut && <button type="button" className="action-button cashout-button" onClick={() => void cashOut()} disabled={busy}>{busy ? 'CASHING OUT…' : <>CASH OUT <span>{formatCredits(currentBet.stake * multiplier)} credits</span></>}</button>}
+            {phase === 'flying' && (!currentBet || currentBet.cashedOut) && <div className="flight-note">{currentBet?.cashedOut ? <><b>✓ CASHED OUT</b><small>{formatCredits(currentBet.payout)} credits returned</small></> : <>Plane is flying — you didn’t join this round.<small>Get ready for the next flight.</small></>}</div>}
+            {phase === 'crashed' && <><div className={`result-box ${isWon ? 'result-win' : 'result-loss'}`}><b>{isWon ? 'NICE LANDING!' : 'FLIGHT MISSED'}</b><span>{isWon ? `+${formatCredits(currentBet.payout - currentBet.stake)} credits profit` : `${formatCredits(currentBet?.stake ?? 0)} credits used`}</span></div><button type="button" className="action-button bet-button next-round-button" onClick={nextRound}>SET UP NEXT FLIGHT <span>↗</span></button></>}
+
+            <div className="balance-row"><span>Available credits</span><b>◈ {formatCredits(balance)}</b></div>
+            <button type="button" className="reset-button" onClick={() => void resetCredits()} disabled={phase === 'flying' || busy}>↻ Refill demo credits to 1,000</button>
+            <p className="play-only-note">Credits are pretend and have no cash value.</p>
+          </aside>
+        </div>
+
+        <section className="history-card" aria-label="Recent crash results">
+          <div className="history-title"><div><span className="section-kicker">ROUND HISTORY</span><h2>Recent flights</h2></div><span className="history-count">{history.length} RESULTS</span></div>
+          <div className="history-list">
+            {history.map((value, index) => <span className={`history-multiplier ${value < 2 ? 'history-low' : value < 5 ? 'history-mid' : 'history-high'}`} key={`${value}-${index}`}>{value.toFixed(2)}×</span>)}
+          </div>
+        </section>
+
+        <section className="how-to-card" id="how-to-play">
+          <div className="how-icon">✦</div>
+          <div><h2>How to play</h2><p>Choose a pretend-credit stake before takeoff. The multiplier climbs during flight. Cash out before the plane disappears to receive your stake multiplied by the current value. If it crashes first, that round’s pretend stake is lost.</p></div>
+          <div className="fairness-note"><b>JUST FOR FUN</b><span>Outcomes are generated locally in your browser. This is not a real-money game.</span></div>
+        </section>
+
+        <footer className="aviator-footer">SKYHIGH ARCADE <span>·</span> PLAY RESPONSIBLY, EVEN WITH PRETEND CREDITS</footer>
+      </section>
+      {adminOpen && user.role === 'admin' && <AdminPanel onClose={() => setAdminOpen(false)} onAccountUpdated={(updated) => setUser((previous) => previous?.id === updated.id ? updated : previous)} />}
+    </main>
+  )
+}

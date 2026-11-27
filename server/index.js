@@ -12,78 +12,218 @@ if (existsSync(path.join(root, '.env'))) {
   }
 }
 
+const {
+  adjustUserCredits,
+  authenticate,
+  bootstrapAdmin,
+  cashOutGameRound,
+  createSession,
+  createUser,
+  deleteSession,
+  getActiveGameRound,
+  getGameHistory,
+  getGameRound,
+  getUserForSession,
+  getUserLedger,
+  listUsers,
+  refillUserCredits,
+  setUserActive,
+  startGameRound,
+} = await import('./turso-store.js')
+
 const BASE = process.env.ODDSPAPI_BASE_URL || 'https://api.oddspapi.io/v4'
 const PORT = Number(process.env.PORT || 3000)
 const app = express()
+const SESSION_COOKIE = 'aviator_session'
+const SESSION_MAX_AGE = 30 * 24 * 60 * 60
+const authAttempts = new Map()
+const mutationMethods = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
 
-async function upstream(p, params = {}) {
-  const key = process.env.ODDSPAPI_API_KEY
-  if (!key || key.startsWith('your-')) throw new Error('ODDSPAPI_API_KEY is not set')
-  const url = new URL(BASE + p)
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v))
-  url.searchParams.set('apiKey', key)
-  const r = await fetch(url, { signal: AbortSignal.timeout(10000) })
-  if (!r.ok) throw new Error(`OddsPapi responded ${r.status}`)
-  return r.json()
+if (Boolean(process.env.ADMIN_USERNAME) !== Boolean(process.env.ADMIN_PASSWORD)) {
+  throw new Error('Set both ADMIN_USERNAME and ADMIN_PASSWORD to bootstrap the administrator account')
+}
+if (process.env.ADMIN_USERNAME) await bootstrapAdmin(process.env.ADMIN_USERNAME, process.env.ADMIN_PASSWORD)
+
+app.disable('x-powered-by')
+app.use(express.json({ limit: '10kb' }))
+
+function cookieToken(req) {
+  const cookies = req.headers.cookie?.split(';') ?? []
+  const entry = cookies.find((cookie) => cookie.trim().startsWith(`${SESSION_COOKIE}=`))
+  if (!entry) return null
+  try { return decodeURIComponent(entry.trim().slice(SESSION_COOKIE.length + 1)) } catch { return null }
 }
 
-let cached
-async function findFixture() {
-  if (process.env.ODDSPAPI_FIXTURE_ID) return { fixtureId: process.env.ODDSPAPI_FIXTURE_ID }
-  if (cached && Date.now() - cached.at < 10 * 60000) return cached.f
-  const sports = await upstream('/sports')
-  const list = Array.isArray(sports) ? sports : sports.data || []
-  const cricket = list.find((s) => /cricket/i.test(s.sportName || s.name || ''))
-  if (!cricket) throw new Error('Cricket sport not found')
-  const fx = await upstream('/fixtures', { sportId: cricket.sportId ?? cricket.id })
-  const fl = Array.isArray(fx) ? fx : fx.data || []
-  if (!fl.length) throw new Error('No cricket fixtures')
-  cached = { at: Date.now(), f: fl[0] }
-  return cached.f
+function setSessionCookie(res, token) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : ''
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE}${secure}`)
 }
 
-// Collect first market that has exactly two/three outcomes with numeric prices.
-function extractPrices(odds) {
-  const out = []
-  const walk = (n) => {
-    if (!n || typeof n !== 'object' || out.length >= 3) return
-    if (n.outcomes && typeof n.outcomes === 'object') {
-      const prices = Object.values(n.outcomes)
-        .map((o) => Number(o?.players?.['0']?.price ?? o?.price))
-        .filter((p) => p > 1)
-      if (prices.length >= 2 && !out.length) { out.push(...prices); return }
+function clearSessionCookie(res) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : ''
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`)
+}
+
+function sameOrigin(req, res, next) {
+  const origin = req.get('origin')
+  if (origin) {
+    try {
+      if (new URL(origin).host !== req.get('host')) return res.status(403).json({ error: 'Request origin not allowed' })
+    } catch {
+      return res.status(403).json({ error: 'Request origin not allowed' })
     }
-    Object.values(n).forEach(walk)
   }
-  walk(odds?.bookmakerOdds ?? odds)
-  return out
+  next()
 }
 
-app.get('/api/odds', async (_req, res) => {
-  try {
-    const f = await findFixture()
-    const id = f.fixtureId ?? f.id
-    const odds = await upstream('/odds', { fixtureId: id })
-    const prices = extractPrices(odds)
-    if (prices.length < 2) throw new Error('No usable odds in response')
-    res.json({
-      fixtureId: id,
-      team1: f.participant1Name || f.homeTeam || 'Team 1',
-      team2: f.participant2Name || f.awayTeam || 'Team 2',
-      startTime: f.startTime || f.trueStartTime || null,
-      prices: prices.slice(0, 2),
-    })
-  } catch (e) {
-    res.status(502).json({ error: e.message })
+function limitAttempts(req, res, next) {
+  const key = `${req.ip}:${req.path}`
+  const timestamp = Date.now()
+  const current = authAttempts.get(key)
+  if (!current || timestamp - current.startedAt > 15 * 60 * 1000) {
+    authAttempts.set(key, { startedAt: timestamp, count: 1 })
+    return next()
   }
+  if (current.count >= 10) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' })
+  current.count += 1
+  next()
+}
+
+function requireAuth(req, res, next) {
+  const token = cookieToken(req)
+  Promise.resolve(getUserForSession(token)).then((user) => {
+    if (!user) return res.status(401).json({ error: 'Sign in required' })
+    req.user = user
+    req.sessionToken = token
+    next()
+  }).catch((error) => {
+    console.error('Session lookup failed:', error.message)
+    res.status(500).json({ error: 'Could not verify session.' })
+  })
+}
+
+function requireAdmin(req, res, next) {
+  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Administrator access required' })
+  next()
+}
+
+app.use('/api', (req, res, next) => mutationMethods.has(req.method) ? sameOrigin(req, res, next) : next())
+
+app.post('/api/auth/register', limitAttempts, async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
+  const password = typeof req.body?.password === 'string' ? req.body.password : ''
+  if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(username)) return res.status(400).json({ error: 'Username must be 3–24 letters, numbers, dots, dashes, or underscores.' })
+  if (password.length < 12 || password.length > 128) return res.status(400).json({ error: 'Password must be 12–128 characters.' })
+  try {
+    const user = await createUser(username, password)
+    const session = await createSession(user.id)
+    setSessionCookie(res, session.token)
+    res.status(201).json({ user })
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE constraint failed')) return res.status(409).json({ error: 'That username is already taken.' })
+    console.error('Registration failed:', error.message)
+    res.status(500).json({ error: 'Could not create account.' })
+  }
+})
+
+app.post('/api/auth/login', limitAttempts, async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
+  const password = typeof req.body?.password === 'string' ? req.body.password : ''
+  if (!username || !password || password.length > 128) return res.status(400).json({ error: 'Enter your username and password.' })
+  try {
+    const user = await authenticate(username, password)
+    if (!user) return res.status(401).json({ error: 'Incorrect username or password, or this account is disabled.' })
+    const session = await createSession(user.id)
+    setSessionCookie(res, session.token)
+    res.json({ user })
+  } catch (error) {
+    console.error('Login failed:', error.message)
+    res.status(500).json({ error: 'Could not sign in.' })
+  }
+})
+
+app.post('/api/auth/logout', requireAuth, async (req, res) => {
+  await deleteSession(req.sessionToken)
+  clearSessionCookie(res)
+  res.json({ ok: true })
+})
+
+app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: req.user }))
+
+app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => res.json({ users: await listUsers() }))
+app.get('/api/admin/users/:id/ledger', requireAuth, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid user id.' })
+  res.json({ entries: await getUserLedger(id) })
+})
+app.patch('/api/admin/users/:id/credits', requireAuth, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id)
+  const amount = req.body?.amount
+  const mode = req.body?.mode
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid user id.' })
+  const result = await adjustUserCredits(id, req.user.id, mode, amount, reason)
+  if (result.error === 'not_found') return res.status(404).json({ error: 'User not found.' })
+  if (result.error === 'invalid_amount') return res.status(400).json({ error: 'Enter a valid credit amount.' })
+  if (result.error === 'invalid_reason') return res.status(400).json({ error: 'Reason must be 200 characters or fewer.' })
+  if (result.error === 'out_of_range') return res.status(400).json({ error: 'Resulting balance must be between 0 and 10,000,000 credits.' })
+  res.json(result)
+})
+app.patch('/api/admin/users/:id/status', requireAuth, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isSafeInteger(id) || id < 1 || typeof req.body?.isActive !== 'boolean') return res.status(400).json({ error: 'Invalid account status request.' })
+  const result = await setUserActive(id, req.user.id, req.body.isActive)
+  if (!result) return res.status(404).json({ error: 'User not found.' })
+  if (result.error) return res.status(400).json({ error: 'The administrator account cannot be disabled.' })
+  res.json(result)
+})
+
+app.post('/api/credits/refill', requireAuth, async (req, res) => {
+  const result = await refillUserCredits(req.user.id)
+  if (!result) return res.status(404).json({ error: 'Account not found.' })
+  if (result.error === 'round_active') return res.status(409).json({ error: 'Finish the current flight before refilling credits.' })
+  res.json(result)
+})
+
+app.get('/api/game/active', requireAuth, async (req, res) => res.json({ round: await getActiveGameRound(req.user.id) }))
+app.get('/api/game/history', requireAuth, async (req, res) => res.json({ rounds: await getGameHistory(req.user.id) }))
+app.post('/api/game/start', requireAuth, async (req, res) => {
+  const result = await startGameRound(req.user.id, req.body?.stake)
+  if (result.error === 'invalid_stake') return res.status(400).json({ error: 'Stake must be a positive amount up to two decimal places.' })
+  if (result.error === 'insufficient_credits') return res.status(409).json({ error: 'Not enough play credits.' })
+  if (result.error === 'round_active') return res.status(409).json({ error: 'A flight is already in progress.' })
+  if (result.error) return res.status(404).json({ error: 'Account not found.' })
+  res.status(201).json(result)
+})
+app.get('/api/game/:id', requireAuth, async (req, res) => {
+  const round = await getGameRound(req.user.id, req.params.id)
+  if (!round) return res.status(404).json({ error: 'Flight not found.' })
+  res.json({ round })
+})
+app.post('/api/game/:id/cashout', requireAuth, async (req, res) => {
+  const result = await cashOutGameRound(req.user.id, req.params.id)
+  if (result.error === 'not_found') return res.status(404).json({ error: 'Flight not found.' })
+  if (result.error === 'crashed' || result.error === 'round_ended') return res.status(409).json({ error: 'This flight has ended.', ...result })
+  res.json(result)
+})
+
+app.use((err, req, res, _next) => {
+  console.error('Unexpected error:', err)
+  res.status(500).json({ error: 'Internal server error' })
 })
 
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(path.join(root, 'dist')))
   app.use((_req, res) => res.sendFile(path.join(root, 'dist', 'index.html')))
-} else {
+} else if (!process.env.VERCEL) {
   const { createServer } = await import('vite')
   const vite = await createServer({ root, server: { middlewareMode: true }, appType: 'spa' })
   app.use(vite.middlewares)
 }
-app.listen(PORT, () => console.log(`http://localhost:${PORT}`))
+
+export { app }
+export default app
+
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => console.log(`Server running at http://localhost:${PORT}/`))
+}
