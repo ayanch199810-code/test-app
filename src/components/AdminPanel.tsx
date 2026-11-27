@@ -20,27 +20,25 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   const [newPassword, setNewPassword] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
+  const [activeCount, setActiveCount] = useState(0)
+  const [suspendedCount, setSuspendedCount] = useState(0)
 
   const normalizeUser = (value: Account): Account => ({ ...value, isActive: value.isActive === true || (value as unknown as {is_active?: number}).is_active === 1 })
   const selectedUser = users.find((user) => user.id === selectedId) ?? null
-  const activeCount = users.filter((user) => user.isActive).length
-  const suspendedCount = users.length - activeCount
 
-  const filteredUsers = users.filter((user) => {
-    const matchesSearch = user.username.toLowerCase().includes(search.trim().toLowerCase())
-    const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' ? user.isActive : !user.isActive)
-    return matchesSearch && matchesStatus
-  })
+  const filteredUsers = users
 
 
 
   const loadUsers = useCallback(async () => {
-    const response = await fetch('/api/admin/users', { cache: 'no-store' })
+    const response = await fetch(`/api/admin/users?status=${encodeURIComponent(statusFilter)}&search=${encodeURIComponent(search)}&t=${Date.now()}`, { cache: 'no-store' })
     const body = await response.json()
     if (!response.ok) throw new Error(body.error || 'Could not load users.')
     setUsers((body.users as Account[]).map(normalizeUser))
+    setActiveCount(Number(body.activeCount) || 0)
+    setSuspendedCount(Number(body.suspendedCount) || 0)
     setSelectedId((previous) => previous ?? (body.users[0]?.id ?? null))
-  }, [])
+  }, [search, statusFilter])
 
   const loadLedger = useCallback(async (userId: number) => {
     const response = await fetch(`/api/admin/users/${userId}/ledger`)
@@ -50,8 +48,6 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   }, [])
 
   useEffect(() => {
-    setSearch('')
-    setStatusFilter('all')
     loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))
   }, [loadUsers])
 

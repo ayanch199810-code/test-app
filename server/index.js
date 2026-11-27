@@ -164,7 +164,19 @@ app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   }
 })
 
-app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => res.json({ users: await listUsers() }))
+app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
+  const allUsers = await listUsers()
+  const query = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : ''
+  const status = typeof req.query.status === 'string' ? req.query.status : 'all'
+  const users = allUsers.filter((user) => {
+    const statusMatches = status === 'all' || (status === 'active' ? user.isActive : status === 'suspended' ? !user.isActive : true)
+    const searchMatches = !query || user.username.toLowerCase().includes(query)
+    return statusMatches && searchMatches
+  })
+  res.json({ users, activeCount: allUsers.filter((user) => user.isActive).length, suspendedCount: allUsers.filter((user) => !user.isActive).length })
+})
+
 app.get('/api/account/ledger', requireAuth, async (req, res) => {
   res.json({ entries: await getUserLedger(req.user.id) })
 })
