@@ -21,6 +21,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
 
+  const normalizeUser = (value: Account): Account => ({ ...value, isActive: value.isActive === true || (value as unknown as {is_active?: number}).is_active === 1 })
   const selectedUser = users.find((user) => user.id === selectedId) ?? null
   const activeCount = users.filter((user) => user.isActive).length
   const suspendedCount = users.length - activeCount
@@ -37,7 +38,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
     const response = await fetch('/api/admin/users')
     const body = await response.json()
     if (!response.ok) throw new Error(body.error || 'Could not load users.')
-    setUsers(body.users as Account[])
+    setUsers((body.users as Account[]).map(normalizeUser))
     setSelectedId((previous) => previous ?? (body.users[0]?.id ?? null))
   }, [])
 
@@ -72,7 +73,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error || 'Could not update credits.')
-      setUsers((previous) => previous.map((user) => user.id === body.user.id ? body.user as Account : user))
+      setUsers((previous) => previous.map((user) => user.id === body.user.id ? normalizeUser(body.user as Account) : user))
       onAccountUpdated(body.user as Account)
       setNotice(`Credits updated for ${body.user.username}.`)
       await loadLedger(selectedUser.id)
@@ -96,7 +97,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error || 'Could not create account.')
-      setUsers((previous) => [body.user as Account, ...previous])
+      setUsers((previous) => [normalizeUser(body.user as Account), ...previous])
       setSelectedId(body.user.id)
       setNewUsername('')
       setNewPassword('')
@@ -119,7 +120,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error || 'Could not update account status.')
-      setUsers((previous) => previous.map((entry) => entry.id === user.id ? body.user as Account : entry))
+      setUsers((previous) => previous.map((entry) => entry.id === user.id ? normalizeUser(body.user as Account) : entry))
       setNotice(`${user.username} ${body.user.isActive ? 'reactivated' : 'suspended'}.`)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Could not update account status.')
