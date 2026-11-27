@@ -35,6 +35,7 @@ export default function AviatorGame() {
   const multiplierRef = useRef(1)
   const crashPointRef = useRef<number | null>(null)
   const betRef = useRef<RoundBet | null>(null)
+  const settledRoundRef = useRef<string | null>(null)
   const balance = user?.credits ?? 0
 
   const loadAccountData = async (account: Account) => {
@@ -56,7 +57,8 @@ export default function AviatorGame() {
         setCurrentRound(active)
         if (active.status === 'cashed_out') {
           const landedMultiplier = active.multiplier ?? 1
-          setCrashPoint(null)
+          settledRoundRef.current = null
+    setCrashPoint(null)
           multiplierRef.current = landedMultiplier
           elapsedRef.current = Math.max(0, Math.log(landedMultiplier) * 8.5)
           setMultiplier(landedMultiplier)
@@ -158,7 +160,10 @@ export default function AviatorGame() {
         const body = await response.json()
         if (!response.ok) throw new Error(body.error || 'Could not check the flight.')
         const latest = body.round as GameRound
-        if (latest.status === 'crashed') {
+        if (settledRoundRef.current === currentRound.id) {
+          if (latest.status === 'cashed_out') setPhase('cashed_out')
+          else if (latest.status === 'crashed') setPhase('crashed')
+        } else if (latest.status === 'crashed') {
           const point = latest.crashPoint ?? latest.multiplier ?? multiplierRef.current
           crashPointRef.current = point
           setCrashPoint(point)
@@ -194,6 +199,7 @@ export default function AviatorGame() {
     setCurrentBet(null)
     setCurrentRound(null)
     crashPointRef.current = null
+    settledRoundRef.current = null
     setMultiplier(1)
     setElapsedSeconds(0)
     setRound((previous) => previous + 1)
@@ -203,6 +209,7 @@ export default function AviatorGame() {
   const cashOut = async () => {
     const bet = betRef.current
     if (phase !== 'flying' || !bet || bet.cashedOut || !currentRound || busy) return
+    settledRoundRef.current = currentRound.id
     const pressedMultiplier = multiplierRef.current
     multiplierRef.current = pressedMultiplier
     elapsedRef.current = Math.max(0, Math.log(pressedMultiplier) * 8.5)
