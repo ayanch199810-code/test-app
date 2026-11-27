@@ -143,6 +143,7 @@ export default function AviatorGame() {
     if (phase !== 'flying' || !currentRound) return
 
     let checking = false
+    let cancelled = false
     const timer = window.setInterval(() => {
       const elapsed = Math.max(0, (Date.now() - currentRound.startedAt) / 1000)
       const nextMultiplier = Math.exp(elapsed / 8.5)
@@ -168,12 +169,10 @@ export default function AviatorGame() {
       try {
         const response = await fetch(`/api/game/${currentRound.id}`)
         const body = await response.json()
+        if (cancelled || settledRoundRef.current === currentRound.id) return
         if (!response.ok) throw new Error(body.error || 'Could not check the flight.')
         const latest = body.round as GameRound
-        if (settledRoundRef.current === currentRound.id) {
-          if (latest.status === 'cashed_out') setPhase('cashed_out')
-          else if (latest.status === 'crashed') setPhase('crashed')
-        } else if (latest.status === 'crashed') {
+        if (latest.status === 'crashed') {
           const point = latest.crashPoint ?? latest.multiplier ?? multiplierRef.current
           crashPointRef.current = point
           setCrashPoint(point)
@@ -195,16 +194,56 @@ export default function AviatorGame() {
     }, 50)
 
     return () => {
+      cancelled = true
       window.clearInterval(timer)
       window.clearInterval(statusTimer)
     }
   }, [phase, currentRound, busy])
 
+  useEffect(() => {
+    if (phase !== 'crashed' || !currentRound || currentRound.status !== 'flying') return
+
+    let cancelled = false
+    let checking = false
+    const confirmCrash = async () => {
+      if (checking) return
+      checking = true
+      try {
+        const response = await fetch(`/api/game/${currentRound.id}`, { cache: 'no-store' })
+        const body = await response.json()
+        if (cancelled) return
+        if (!response.ok) throw new Error(body.error || 'Could not confirm the flight result.')
+        const latest = body.round as GameRound
+        if (latest.status === 'crashed') {
+          setCurrentRound(latest)
+          setServerError('')
+        } else if (latest.status === 'cashed_out') {
+          const landed = latest.multiplier ?? 1
+          const settledBet = { stake: latest.stake, cashedOut: true, payout: latest.payout ?? 0 }
+          betRef.current = settledBet
+          setCurrentBet(settledBet)
+          setCurrentRound(latest)
+          setMultiplier(landed)
+          setUser((previous) => previous ? { ...previous, credits: latest.balance ?? previous.credits } : previous)
+          setHistory((previous) => [{ crashPoint: latest.crashPoint ?? landed, displayMultiplier: landed, status: 'cashed_out', payout: settledBet.payout, cashedOutAt: landed }, ...previous.slice(1)])
+          setPhase('cashed_out')
+        }
+      } catch (error) {
+        if (!cancelled) setServerError(error instanceof Error ? error.message : 'Could not confirm the flight result.')
+      } finally {
+        checking = false
+      }
+    }
+    void confirmCrash()
+    const timer = window.setInterval(() => void confirmCrash(), 500)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [phase, currentRound])
+
   const stake = Number(stakeInput)
   const canPlaceBet = phase === 'ready' && !currentBet && !busy && Number.isFinite(stake) && stake > 0 && stake <= balance
 
   const nextRound = () => {
-    if (phase !== 'crashed' && phase !== 'cashed_out') return
+    if ((phase !== 'crashed' && phase !== 'cashed_out') || currentRound?.status === 'flying') return
     betRef.current = null
     setCurrentBet(null)
     setCurrentRound(null)
@@ -382,7 +421,7 @@ export default function AviatorGame() {
             {phase === 'flying' && currentBet && !currentBet.cashedOut && <button type="button" className="action-button cashout-button" onClick={() => void cashOut()} disabled={busy}>{busy ? 'CASHING OUT…' : <>CASH OUT <span>{formatCredits(currentBet.stake * multiplier)} credits</span></>}</button>}
             {phase === 'flying' && (!currentBet || currentBet.cashedOut) && <div className="flight-note">{currentBet?.cashedOut ? <><b>✓ CASHED OUT</b><small>{formatCredits(currentBet.payout)} credits returned</small></> : <>Plane is flying — you didn’t join this round.<small>Get ready for the next flight.</small></>}</div>}
             {phase === 'settling' && <div className="flight-note"><b>SERVER VERIFYING</b><small>Waiting for the final round result.</small></div>}
-            {phase === 'crashed' && <><div className="result-box result-loss"><b>FLIGHT MISSED</b><span>{formatCredits(currentBet?.stake ?? 0)} credits used · crashed at {formatCredits(crashPoint ?? multiplier)}×</span></div><button type="button" className="action-button bet-button next-round-button" onClick={nextRound}>SET UP NEXT FLIGHT <span>↗</span></button></>}
+            {phase === 'crashed' && <><div className="result-box result-loss"><b>FLIGHT MISSED</b><span>{formatCredits(currentBet?.stake ?? 0)} credits used · crashed at {formatCredits(crashPoint ?? multiplier)}×</span></div><button type="button" className="action-button bet-button next-round-button" onClick={nextRound} disabled={currentRound?.status === 'flying'}>{currentRound?.status === 'flying' ? 'CONFIRMING RESULT…' : <>SET UP NEXT FLIGHT <span>↗</span></>}</button></>}
             {phase === 'cashed_out' && <><div className="result-box result-win"><b>NICE LANDING!</b><span>{formatCredits(currentBet?.payout ?? 0)} credits returned · cashed out at {formatCredits(multiplier)}×</span></div><button type="button" className="action-button bet-button next-round-button" onClick={nextRound}>SET UP NEXT FLIGHT <span>↗</span></button></>}
 
             <div className="balance-row"><span>Available credits</span><b>◈ {formatCredits(balance)}</b></div>

@@ -246,19 +246,28 @@ export async function startGameRound(userId, stake) {
   const stakeCents = cents(stake)
   if (stakeCents === null || stakeCents <= 0) return { error: 'invalid_stake' }
   const id = randomBytes(16).toString('hex')
-  const createdAt = now()
   const draw = randomInt(0, 1000000) / 1000000
   const crashPoint = Math.min(20, Math.max(1.01, Math.floor((1 / (1 - draw)) * 100) / 100))
   const transaction = await client.transaction('write')
   try {
     const user = await transaction.execute({ sql: 'SELECT * FROM users WHERE id=? AND is_active=1', args: [userId] })
     if (!user.rows.length) { await transaction.rollback(); return { error: 'not_found' } }
-    const active = await transaction.execute({ sql: "SELECT id FROM game_rounds WHERE user_id=? AND status='flying' LIMIT 1", args: [userId] })
-    if (active.rows.length) { await transaction.rollback(); return { error: 'round_active' } }
-    if (stakeCents > Number(user.rows[0].credits_cents)) { await transaction.rollback(); return { error: 'insufficient_credits' } }
+    const active = await transaction.execute({ sql: "SELECT id, created_at, crash_point FROM game_rounds WHERE user_id=? AND status='flying'", args: [userId] })
+    const checkedAt = now()
+    let hasActiveRound = false
+    for (const round of active.rows) {
+      if (Math.exp(Math.max(0, checkedAt - Number(round.created_at)) / 8500) >= Number(round.crash_point)) {
+        await transaction.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND user_id=? AND status='flying'", args: [String(round.id), userId] })
+      } else {
+        hasActiveRound = true
+      }
+    }
+    if (hasActiveRound) { await transaction.commit(); return { error: 'round_active' } }
+    if (stakeCents > Number(user.rows[0].credits_cents)) { await transaction.commit(); return { error: 'insufficient_credits' } }
     const balanceCents = Number(user.rows[0].credits_cents) - stakeCents
     const priorRounds = await transaction.execute({ sql: 'SELECT COUNT(*) AS count FROM game_rounds WHERE user_id=?', args: [userId] })
     const roundNumber = Number(priorRounds.rows[0].count) + 1
+    const createdAt = now()
     await transaction.execute({ sql: 'UPDATE users SET credits_cents=? WHERE id=?', args: [balanceCents, userId] })
     await transaction.execute({ sql: "INSERT INTO game_rounds (id,user_id,stake_cents,crash_point,status,created_at,round_number) VALUES (?,?,?,?, 'flying',?,?)", args: [id, userId, stakeCents, crashPoint, createdAt, roundNumber] })
     await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at,round_number) VALUES (?,?,?,?,?,?,?)', args: [userId, userId, -stakeCents, balanceCents, `Round stake · Round #${roundNumber}`, createdAt, roundNumber] })
@@ -280,7 +289,8 @@ export async function getGameRound(userId, roundId) {
   if (row.status === 'flying') {
     const multiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
     if (multiplier >= Number(row.crash_point)) {
-      await client.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND status='flying'", args: [roundId] })
+      const update = await client.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND status='flying'", args: [roundId] })
+      if (!update.rowsAffected) return getGameRound(userId, roundId)
       return { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: 'crashed', crashPoint: Number(row.crash_point), multiplier: Number(row.crash_point), balance: user?.credits }
     }
     return { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: 'flying', multiplier, balance: user?.credits }
