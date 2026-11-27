@@ -122,8 +122,10 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error || 'Could not update account status.')
-      setUsers((previous) => previous.map((entry) => entry.id === user.id ? normalizeUser(body.user as Account) : entry))
-      setNotice(`${normalizeUser(body.user as Account).username} ${normalizeUser(body.user as Account).isActive ? 'reactivated' : 'suspended'}.`)
+      const updatedUser = normalizeUser(body.user as Account)
+      setUsers((previous) => previous.map((entry) => entry.id === user.id ? updatedUser : entry))
+      setNotice(`${updatedUser.username} ${updatedUser.isActive ? 'reactivated' : 'suspended'}.`)
+      await loadUsers()
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Could not update account status.')
     }
@@ -139,7 +141,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
         <p className="admin-disclaimer">Manage accounts and virtual credits. Every credit change is recorded in the ledger.</p>
         {error && <div className="account-error" role="alert">{error}</div>}
         {notice && <div className="admin-notice" role="status">{notice}</div>}
-        <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div><div className="admin-status-filter"><button type="button" className={statusFilter === 'all' ? 'filter-active' : ''} onClick={() => setStatusFilter('all')}>All</button><button type="button" className={statusFilter === 'active' ? 'filter-active' : ''} onClick={() => setStatusFilter('active')}>Active</button><button type="button" className={statusFilter === 'suspended' ? 'filter-active' : ''} onClick={() => setStatusFilter('suspended')}>Suspended</button></div></div>
+        <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div><div className="admin-status-filter"><button type="button" aria-pressed={statusFilter === 'all'} className={statusFilter === 'all' ? 'filter-active' : ''} onClick={() => setStatusFilter('all')}>All</button><button type="button" aria-pressed={statusFilter === 'active'} className={statusFilter === 'active' ? 'filter-active' : ''} onClick={() => setStatusFilter('active')}>Active</button><button type="button" aria-pressed={statusFilter === 'suspended'} className={statusFilter === 'suspended' ? 'filter-active' : ''} onClick={() => setStatusFilter('suspended')}>Suspended</button></div></div>
         <form className="admin-create-user" onSubmit={createUser}><div><span className="section-kicker">QUICK USER CREATE</span><h3>Create account</h3></div><input aria-label="New username" minLength={3} maxLength={24} required placeholder="Username" value={newUsername} onChange={(event) => setNewUsername(event.target.value)} /><input aria-label="New password" type="password" minLength={12} maxLength={128} required placeholder="Password (12+ characters)" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><button type="submit" disabled={busy}>{busy ? 'WORKING…' : 'CREATE & ADD 1,000 CR'}</button></form>
 
         <div className="admin-user-list">
