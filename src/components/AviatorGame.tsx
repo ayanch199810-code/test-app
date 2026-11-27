@@ -4,7 +4,7 @@ import AdminPanel from './AdminPanel'
 
 type Phase = 'ready' | 'flying' | 'cashed_out' | 'crashed'
 type RoundBet = { stake: number; cashedOut: boolean; payout: number }
-type GameRound = { id: string; stake: number; startedAt: number; status: 'flying' | 'cashed_out' | 'crashed'; multiplier?: number; crashPoint?: number; payout?: number; balance?: number }
+type GameRound = { id: string; stake: number; startedAt: number; crashPoint?: number; status: 'flying' | 'cashed_out' | 'crashed'; multiplier?: number; payout?: number; balance?: number }
 type RoundHistory = { crashPoint: number; displayMultiplier: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }
 
 const QUICK_STAKES = [25, 50, 100, 250]
@@ -147,10 +147,20 @@ export default function AviatorGame() {
       const elapsed = Math.max(0, (Date.now() - currentRound.startedAt) / 1000)
       const nextMultiplier = Math.exp(elapsed / 8.5)
       elapsedRef.current = elapsed
+      const localCrashPoint = crashPointRef.current ?? currentRound.crashPoint
+      if (localCrashPoint && nextMultiplier >= localCrashPoint) {
+        multiplierRef.current = localCrashPoint
+        setMultiplier(localCrashPoint)
+        setElapsedSeconds(Math.max(0, Math.log(localCrashPoint) * 8.5))
+        setCrashPoint(localCrashPoint)
+        setPhase('crashed')
+        setHistory((previous) => { const entry: RoundHistory = { crashPoint: localCrashPoint, displayMultiplier: localCrashPoint, status: 'crashed', payout: 0, cashedOutAt: null }; return [entry, ...previous].slice(0, 12) })
+        return
+      }
       multiplierRef.current = nextMultiplier
       setMultiplier(nextMultiplier)
       setElapsedSeconds(elapsed)
-    }, 50)
+    }, 16)
 
     const statusTimer = window.setInterval(async () => {
       if (checking) return
@@ -182,7 +192,7 @@ export default function AviatorGame() {
       } finally {
         checking = false
       }
-    }, 350)
+    }, 50)
 
     return () => {
       window.clearInterval(timer)

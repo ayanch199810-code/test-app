@@ -263,7 +263,7 @@ export async function startGameRound(userId, stake) {
     await transaction.execute({ sql: "INSERT INTO game_rounds (id,user_id,stake_cents,crash_point,status,created_at,round_number) VALUES (?,?,?,?, 'flying',?,?)", args: [id, userId, stakeCents, crashPoint, createdAt, roundNumber] })
     await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at,round_number) VALUES (?,?,?,?,?,?,?)', args: [userId, userId, -stakeCents, balanceCents, `Round stake · Round #${roundNumber}`, createdAt, roundNumber] })
     await transaction.commit()
-    return { round: { id, stake: stakeCents / 100, startedAt: createdAt, status: 'flying' }, balance: balanceCents / 100 }
+    return { round: { id, stake: stakeCents / 100, startedAt: createdAt, status: 'flying', crashPoint }, balance: balanceCents / 100 }
   } catch (error) { await transaction.rollback(); throw error }
 }
 
