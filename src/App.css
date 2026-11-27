@@ -311,3 +311,13 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
 .history-multiplier small { font-size:7px; letter-spacing:.8px }
 .history-multiplier.history-low small { color:#ff9daa }
 .history-multiplier.history-high small { color:#78edbb }
+
+.admin-create-user { display:grid; grid-template-columns:minmax(130px,.5fr) minmax(160px,.8fr) minmax(150px,.55fr) auto; align-items:end; gap:8px; margin-bottom:14px; padding:12px; border:1px solid rgba(120,237,187,.14); border-radius:10px; background:rgba(120,237,187,.035) }
+.admin-create-user h3 { margin:4px 0 0; color:#e7eff9; font-size:12px }
+.admin-create-user input { min-height:38px; padding:0 10px; border:1px solid rgba(173,195,225,.14); border-radius:7px; background:#09111d; color:#edf4fc; font:inherit; font-size:11px }
+.admin-create-user button { height:38px; padding:0 12px; border:0; border-radius:7px; background:linear-gradient(135deg,#83f2bd,#4bd49f); color:#06231a; font-size:8px; font-weight:900; letter-spacing:.5px; cursor:pointer }
+@media (max-width:760px) {
+  .admin-create-user { grid-template-columns:1fr 1fr }
+  .admin-create-user > div { grid-column:1 / -1 }
+  .admin-create-user button { grid-column:1 / -1 }
+}

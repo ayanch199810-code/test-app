@@ -150,6 +150,20 @@ app.post('/api/auth/logout', requireAuth, async (req, res) => {
 
 app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: req.user }))
 
+app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
+  const password = typeof req.body?.password === 'string' ? req.body.password : ''
+  if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(username)) return res.status(400).json({ error: 'Username must be 3–24 letters, numbers, dots, dashes, or underscores.' })
+  if (password.length < 12 || password.length > 128) return res.status(400).json({ error: 'Password must be 12–128 characters.' })
+  try {
+    const user = await createUser(username, password, 'user')
+    res.status(201).json({ user })
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE constraint failed')) return res.status(409).json({ error: 'That username is already taken.' })
+    res.status(500).json({ error: 'Could not create account.' })
+  }
+})
+
 app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => res.json({ users: await listUsers() }))
 app.get('/api/account/ledger', requireAuth, async (req, res) => {
   res.json({ entries: await getUserLedger(req.user.id) })
