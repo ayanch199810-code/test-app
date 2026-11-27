@@ -200,6 +200,14 @@ export default function AviatorGame() {
   const cashOut = async () => {
     const bet = betRef.current
     if (phase !== 'flying' || !bet || bet.cashedOut || !currentRound || busy) return
+    const pressedMultiplier = multiplierRef.current
+    multiplierRef.current = pressedMultiplier
+    elapsedRef.current = Math.max(0, Math.log(pressedMultiplier) * 8.5)
+    setMultiplier(pressedMultiplier)
+    setElapsedSeconds(elapsedRef.current)
+    betRef.current = { ...bet, cashedOut: true, payout: 0 }
+    setCurrentBet(betRef.current)
+    setPhase('cashed_out')
     setBusy(true)
     setServerError('')
     try {
