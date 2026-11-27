@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import AccountAccess, { type Account } from './AccountAccess'
 import AdminPanel from './AdminPanel'
 
-type Phase = 'ready' | 'flying' | 'crashed'
+type Phase = 'ready' | 'flying' | 'cashed_out' | 'crashed'
 type RoundBet = { stake: number; cashedOut: boolean; payout: number }
 type GameRound = { id: string; stake: number; startedAt: number; status: 'flying' | 'cashed_out' | 'crashed'; multiplier?: number; crashPoint?: number; payout?: number; balance?: number }
 
@@ -50,9 +50,14 @@ export default function AviatorGame() {
       const active = activeData.round as GameRound | null
       if (active) {
         setCurrentRound(active)
-        setCurrentBet({ stake: active.stake, cashedOut: false, payout: 0 })
-        betRef.current = { stake: active.stake, cashedOut: false, payout: 0 }
-        if (active.status === 'crashed') {
+        if (active.status === 'cashed_out') {
+          setCrashPoint(null)
+          setMultiplier(active.multiplier ?? 1)
+          setElapsedSeconds(0)
+          setCurrentBet({ stake: active.stake, cashedOut: true, payout: active.payout ?? 0 })
+          betRef.current = { stake: active.stake, cashedOut: true, payout: active.payout ?? 0 }
+          setPhase('cashed_out')
+        } else if (active.status === 'crashed') {
           setCrashPoint(active.crashPoint ?? 1.01)
           setMultiplier(active.crashPoint ?? 1.01)
           setPhase('crashed')
@@ -173,7 +178,7 @@ export default function AviatorGame() {
   const canPlaceBet = phase === 'ready' && !currentBet && !busy && Number.isFinite(stake) && stake > 0 && stake <= balance
 
   const nextRound = () => {
-    if (phase !== 'crashed') return
+    if (phase !== 'crashed' && phase !== 'cashed_out') return
     betRef.current = null
     setCurrentBet(null)
     setCurrentRound(null)
@@ -209,6 +214,7 @@ export default function AviatorGame() {
       setCurrentBet(settledBet)
       setCurrentRound(body.round as GameRound)
       setUser((previous) => previous ? { ...previous, credits: body.balance as number } : previous)
+      setPhase('cashed_out')
     } catch (error) {
       setServerError(error instanceof Error ? error.message : 'Could not cash out.')
     } finally {
@@ -235,8 +241,6 @@ export default function AviatorGame() {
   const chartX = 46 + Math.min(elapsedSeconds / 14, 1) * 700
   const chartY = Math.max(54, 315 - Math.log(multiplier) * 62)
   const curve = `M 46 315 C ${Math.max(100, chartX * 0.42)} 315, ${Math.max(140, chartX * 0.68)} ${chartY + 45}, ${chartX} ${chartY}`
-  const isWon = currentBet?.cashedOut === true
-
   if (authLoading) return <main className="account-page"><section className="account-card account-loading">Loading your saved game…</section></main>
   if (!user) return <AccountAccess onAuthenticated={(account) => { void loadAccountData(account) }} />
 
@@ -310,11 +314,11 @@ export default function AviatorGame() {
                 {phase === 'crashed' && <text x="400" y="200" textAnchor="middle" fill="#ff657a" fontSize="22" fontWeight="700" letterSpacing="5">FLEW AWAY</text>}
               </svg>
 
-              <div className={`multiplier-display ${phase === 'crashed' ? 'multiplier-crashed' : ''} ${phase === 'flying' ? 'multiplier-live' : ''}`} aria-live="polite">
-                {phase === 'ready' ? <><small>YOUR PLANE IS READY</small><strong className="ready-display">✦</strong><span>Set your stake and launch when you’re ready</span></> : phase === 'crashed' ? <><small>CRASHED AT</small><strong>{(crashPoint ?? multiplier).toFixed(2)}<i>×</i></strong></> : <strong>{multiplier.toFixed(2)}<i>×</i></strong>}
+              <div className={`multiplier-display ${phase === 'crashed' ? 'multiplier-crashed' : ''} ${phase === 'flying' ? 'multiplier-live' : ''} ${phase === 'cashed_out' ? 'multiplier-live' : ''}`} aria-live="polite">
+                {phase === 'ready' ? <><small>YOUR PLANE IS READY</small><strong className="ready-display">✦</strong><span>Set your stake and launch when you’re ready</span></> : phase === 'cashed_out' ? <><small>CASHED OUT AT</small><strong>{multiplier.toFixed(2)}<i>×</i></strong></> : phase === 'crashed' ? <><small>CRASHED AT</small><strong>{(crashPoint ?? multiplier).toFixed(2)}<i>×</i></strong></> : <strong>{multiplier.toFixed(2)}<i>×</i></strong>}
               </div>
               {phase === 'ready' && <div className="chart-hint">The flight starts only when you place a stake</div>}
-              {phase === 'crashed' && <div className="chart-hint">Review your result, then choose when to fly again</div>}
+              {(phase === 'crashed' || phase === 'cashed_out') && <div className="chart-hint">Review your result, then choose when to fly again</div>}
             </div>
 
             <div className="flight-footer">
@@ -339,7 +343,8 @@ export default function AviatorGame() {
             {phase === 'ready' && <button type="button" className="action-button bet-button" onClick={() => void launchFlight()} disabled={!canPlaceBet}>{busy ? 'STARTING FLIGHT…' : stake > balance ? 'NOT ENOUGH CREDITS' : 'PLACE STAKE & TAKE OFF'} <span>↗</span></button>}
             {phase === 'flying' && currentBet && !currentBet.cashedOut && <button type="button" className="action-button cashout-button" onClick={() => void cashOut()} disabled={busy}>{busy ? 'CASHING OUT…' : <>CASH OUT <span>{formatCredits(currentBet.stake * multiplier)} credits</span></>}</button>}
             {phase === 'flying' && (!currentBet || currentBet.cashedOut) && <div className="flight-note">{currentBet?.cashedOut ? <><b>✓ CASHED OUT</b><small>{formatCredits(currentBet.payout)} credits returned</small></> : <>Plane is flying — you didn’t join this round.<small>Get ready for the next flight.</small></>}</div>}
-            {phase === 'crashed' && <><div className={`result-box ${isWon ? 'result-win' : 'result-loss'}`}><b>{isWon ? 'NICE LANDING!' : 'FLIGHT MISSED'}</b><span>{isWon ? `+${formatCredits(currentBet.payout - currentBet.stake)} credits profit` : `${formatCredits(currentBet?.stake ?? 0)} credits used`}</span></div><button type="button" className="action-button bet-button next-round-button" onClick={nextRound}>SET UP NEXT FLIGHT <span>↗</span></button></>}
+            {phase === 'crashed' && <text x="400" y="200" textAnchor="middle" fill="#ff657a" fontSize="22" fontWeight="700" letterSpacing="5">FLEW AWAY</text>}
+            {phase === 'cashed_out' && <><div className="result-box result-win"><b>NICE LANDING!</b><span>{formatCredits(currentBet?.payout ?? 0)} credits returned · cashed out at {formatCredits(multiplier)}×</span></div><button type="button" className="action-button bet-button next-round-button" onClick={nextRound}>SET UP NEXT FLIGHT <span>↗</span></button></>}
 
             <div className="balance-row"><span>Available credits</span><b>◈ {formatCredits(balance)}</b></div>
             <button type="button" className="reset-button" onClick={() => void resetCredits()} disabled={phase === 'flying' || busy}>↻ Refill demo credits to 1,000</button>
