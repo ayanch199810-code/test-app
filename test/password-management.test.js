@@ -25,7 +25,7 @@ after(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-test('only reauthenticated admins can reset users and change their own password', async () => {
+test('admins can reset users without reauthentication but must verify their own password', async () => {
   const admin = await store.createUser('test_admin', 'admin-password-old', 'admin')
   const otherAdmin = await store.createUser('other_admin', 'other-password-old', 'admin')
   const user = await store.createUser('test_user', 'user-password-old')
@@ -37,9 +37,10 @@ test('only reauthenticated admins can reset users and change their own password'
     method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: `aviator_session=${token}` }, body: JSON.stringify(body),
   })
   const userRoute = `/api/admin/users/${user.id}/password`
-  const reset = { currentPassword: 'admin-password-old', newPassword: 'user-password-new' }
+  const reset = { newPassword: 'user-password-new' }
+  assert.equal((await request(userRoute, 'invalid-session', reset)).status, 401)
   assert.equal((await request(userRoute, userSession.token, reset)).status, 403)
-  assert.equal((await request(userRoute, adminSession.token, { ...reset, currentPassword: 'incorrect' })).status, 403)
+  assert.equal((await request(userRoute, adminSession.token, { newPassword: 'short' })).status, 400)
   assert.ok(await store.getUserForSession(userSession.token))
   assert.equal((await request(`/api/admin/users/${otherAdmin.id}/password`, adminSession.token, reset)).status, 403)
   assert.equal((await request(userRoute, adminSession.token, reset)).status, 200)
@@ -50,6 +51,7 @@ test('only reauthenticated admins can reset users and change their own password'
   assert.ok(await store.getUserForSession(adminSession.token))
 
   const ownRoute = '/api/admin/password'
+  assert.equal((await request(ownRoute, adminSession.token, { newPassword: 'admin-password-new' })).status, 400)
   assert.equal((await request(ownRoute, adminSession.token, { currentPassword: 'wrong', newPassword: 'admin-password-new' })).status, 403)
   assert.equal((await request(ownRoute, adminSession.token, { currentPassword: 'admin-password-old', newPassword: 'short' })).status, 400)
   const changed = await request(ownRoute, adminSession.token, { currentPassword: 'admin-password-old', newPassword: 'admin-password-new' })

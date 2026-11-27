@@ -163,16 +163,20 @@ export async function authenticate(username, password) {
 }
 
 export async function changeAdminManagedPassword(actorId, targetId, currentPassword, newPassword, sessionToken) {
-  if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 128 ||
+  const isSelf = actorId === targetId
+  if ((isSelf && (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 128)) ||
       typeof newPassword !== 'string' || newPassword.length < (actorId === targetId ? 12 : 6) || newPassword.length > 128 ||
       typeof sessionToken !== 'string' || !sessionToken || sessionToken.length > 128) return { error: 'invalid_password' }
-  const found = await client.execute({ sql: "SELECT password_hash FROM users WHERE id=? AND role='admin' AND is_active=1", args: [actorId] })
-  const oldHash = found.rows[0]?.password_hash
-  if (!oldHash || !await verifyPassword(currentPassword, String(oldHash))) return { error: 'incorrect_password' }
+  let oldHash = null
+  if (isSelf) {
+    const found = await client.execute({ sql: "SELECT password_hash FROM users WHERE id=? AND role='admin' AND is_active=1", args: [actorId] })
+    oldHash = found.rows[0]?.password_hash
+    if (!oldHash || !await verifyPassword(currentPassword, String(oldHash))) return { error: 'incorrect_password' }
+  }
   const encoded = await passwordHash(newPassword)
   const transaction = await client.transaction('write')
   try {
-    const actor = await transaction.execute({ sql: "SELECT users.id FROM users JOIN sessions ON sessions.user_id=users.id WHERE users.id=? AND users.role='admin' AND users.is_active=1 AND users.password_hash=? AND sessions.token_hash=? AND sessions.expires_at>?", args: [actorId, String(oldHash), digest(sessionToken), now()] })
+    const actor = await transaction.execute({ sql: "SELECT users.id FROM users JOIN sessions ON sessions.user_id=users.id WHERE users.id=? AND users.role='admin' AND users.is_active=1 AND (? IS NULL OR users.password_hash=?) AND sessions.token_hash=? AND sessions.expires_at>?", args: [actorId, oldHash, oldHash, digest(sessionToken), now()] })
     if (!actor.rows.length) { await transaction.rollback(); return { error: 'reauthenticate' } }
     const target = await transaction.execute({ sql: 'SELECT id, role FROM users WHERE id=?', args: [targetId] })
     if (!target.rows.length) { await transaction.rollback(); return { error: 'not_found' } }

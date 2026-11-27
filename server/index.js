@@ -147,9 +147,8 @@ app.patch('/api/admin/password', requireAuth, requireAdmin, limitAttempts, async
 app.patch('/api/admin/users/:id/password', requireAuth, requireAdmin, limitAttempts, async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isSafeInteger(id) || id < 1 || id === req.user.id) return res.status(400).json({ error: 'Select a user account to reset.' })
-  const result = await changeAdminManagedPassword(req.user.id, id, req.body?.currentPassword, req.body?.newPassword, req.sessionToken)
-  if (result.error === 'invalid_password') return res.status(400).json({ error: 'Enter your admin password and a new password of 6–128 characters.' })
-  if (result.error === 'incorrect_password') return res.status(403).json({ error: 'Admin password is incorrect.' })
+  const result = await changeAdminManagedPassword(req.user.id, id, undefined, req.body?.newPassword, req.sessionToken)
+  if (result.error === 'invalid_password') return res.status(400).json({ error: 'Enter a new password of 6–128 characters.' })
   if (result.error === 'forbidden') return res.status(403).json({ error: 'Admin accounts must change their own passwords.' })
   if (result.error === 'not_found') return res.status(404).json({ error: 'User not found.' })
   if (result.error) return res.status(401).json({ error: 'Please sign in again.' })

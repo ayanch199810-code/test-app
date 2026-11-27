@@ -146,7 +146,7 @@ export default function AdminPanel({ onClose, onAccountUpdated, onPasswordChange
       const response = await fetch(target === 'self' ? '/api/admin/password' : `/api/admin/users/${selectedUser!.id}/password`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPassword, newPassword: password }),
+        body: JSON.stringify(target === 'self' ? { currentPassword, newPassword: password } : { newPassword: password }),
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.error || 'Could not change the password.')
@@ -235,7 +235,6 @@ export default function AdminPanel({ onClose, onAccountUpdated, onPasswordChange
         {adminTab === 'accounts' && accountAction === 'password' && selectedUser?.role === 'user' && <form key={selectedUser.id} className="admin-adjust-form admin-password-form" onSubmit={(event) => void changePassword(event, 'user')}>
           <span className="section-kicker">ACCOUNT SECURITY</span><h3>Reset password for {selectedUser.username}</h3>
           <p>The user will be signed out on all devices.</p>
-          <label htmlFor="reset-admin-password">Your admin password</label><input id="reset-admin-password" name="currentPassword" type="password" autoComplete="current-password" maxLength={128} required />
           <label htmlFor="reset-new-password">New user password (6–128 characters)</label><input id="reset-new-password" name="newPassword" type="password" autoComplete="new-password" minLength={6} maxLength={128} required />
           <label htmlFor="reset-confirm-password">Confirm new user password</label><input id="reset-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={6} maxLength={128} required />
           <button className="action-button bet-button admin-submit" type="submit" disabled={busy}>{busy ? 'SAVING…' : 'RESET USER PASSWORD'}</button>
