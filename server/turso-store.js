@@ -60,7 +60,36 @@ if (!ensureLedgerRoundNumber.rows.some((column) => column.name === 'round_number
 const ensureRoundNumber = await client.execute("PRAGMA table_info(game_rounds)")
 if (!ensureRoundNumber.rows.some((column) => column.name === 'round_number')) await client.execute('ALTER TABLE game_rounds ADD COLUMN round_number INTEGER')
 
+
 const now = () => Date.now()
+
+// Assign sequential round numbers to existing and future rounds, and link old ledger entries to their round.
+const roundRows = await client.execute('SELECT id, user_id, created_at, round_number FROM game_rounds ORDER BY user_id, created_at ASC, id ASC')
+const roundCounters = new Map()
+for (const row of roundRows.rows) {
+  const userId = Number(row.user_id)
+  let roundNumber = Number(row.round_number)
+  if (!Number.isInteger(roundNumber) || roundNumber < 1) {
+    roundNumber = (roundCounters.get(userId) || 0) + 1
+    roundCounters.set(userId, roundNumber)
+    await client.execute({ sql: 'UPDATE game_rounds SET round_number=? WHERE id=?', args: [roundNumber, String(row.id)] })
+  } else {
+    roundCounters.set(userId, Math.max(roundCounters.get(userId) || 0, roundNumber))
+  }
+}
+
+const ledgerRows = await client.execute('SELECT id, reason, round_number FROM credit_ledger WHERE round_number IS NULL')
+for (const row of ledgerRows.rows) {
+  const reason = String(row.reason)
+  const roundMatch = reason.match(/(?:stake|payout) · ([0-9a-f]{32})/i)
+  if (!roundMatch) continue
+  const gameRound = await client.execute({ sql: 'SELECT round_number FROM game_rounds WHERE id=?', args: [roundMatch[1]] })
+  const roundNumber = gameRound.rows[0]?.round_number
+  if (Number.isInteger(Number(roundNumber))) {
+    await client.execute({ sql: 'UPDATE credit_ledger SET round_number=? WHERE id=?', args: [Number(roundNumber), Number(row.id)] })
+  }
+}
+
 
 function publicUser(row) {
   if (!row) return null
@@ -188,9 +217,16 @@ export async function getUserLedger(userId, limit = 100) {
   return result.rows.map((row) => {
     const roundNumber = row.round_number === null ? null : Number(row.round_number)
     const rawReason = String(row.reason)
-    const reason = roundNumber
-      ? rawReason.replace(/^Game stake · |^Round stake · |^Game payout · |^Round cashout · /, `Round #${roundNumber} · `)
-      : (/^Game stake/i.test(rawReason) ? 'Round stake' : /^Game payout/i.test(rawReason) ? 'Round cashout' : /^Round stake/i.test(rawReason) ? 'Round stake' : /^Round cashout/i.test(rawReason) ? 'Round cashout' : rawReason.replace(/ · [0-9a-f]{32}$/i, ''))
+    let reason
+    if (roundNumber) {
+      reason = Number(row.amount_cents) < 0 ? 'Stake' : Number(row.amount_cents) > 0 ? 'Cashout' : 'Round update'
+    } else {
+      reason = /^Game stake/i.test(rawReason) ? 'Round stake'
+        : /^Game payout/i.test(rawReason) ? 'Round cashout'
+        : /^Round stake/i.test(rawReason) ? 'Round stake'
+        : /^Round cashout/i.test(rawReason) ? 'Round cashout'
+        : rawReason.replace(/ · [0-9a-f]{32}$/i, '')
+    }
     return { id: Number(row.id), amount: Number(row.amount_cents) / 100, balanceAfter: Number(row.balance_after_cents) / 100, reason, actor: row.actor_username, createdAt: Number(row.created_at), roundNumber }
   })
 }
