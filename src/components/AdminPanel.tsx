@@ -16,6 +16,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [audit, setAudit] = useState<any>(null)
   const [newUsername, setNewUsername] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [newStartingCredits, setNewStartingCredits] = useState('1000')
@@ -46,6 +47,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   }, [])
 
   useEffect(() => {
+    fetch('/api/admin/audit', { cache: 'no-store' }).then(async (response) => response.ok ? response.json() : null).then((metrics) => setAudit(metrics)).catch(() => undefined)
     loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))
   }, [loadUsers])
 
@@ -134,6 +136,9 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
           <button type="button" className="admin-close" onClick={onClose} aria-label="Close admin dashboard">×</button>
         </header>
         <p className="admin-disclaimer">Manage accounts and virtual credits. Every credit change is recorded in the ledger.</p>
+        {audit && <div className="audit-summary"><div><span>Total staked</span><b>{credits(audit.staked)}</b></div><div><span>Total paid out</span><b>{credits(audit.paidOut)}</b></div><div><span>Platform P/L</span><b className={audit.platformProfit >= 0 ? 'audit-positive' : 'audit-negative'}>{audit.platformProfit >= 0 ? '+' : ''}{credits(audit.platformProfit)}</b></div><div><span>Settled rounds</span><b>{audit.settledRounds}</b><small>{audit.wins} wins · {audit.losses} losses</small></div></div>}
+        {audit && <div className="audit-user-list"><div className="audit-user-heading"><b>PER-USER PROFIT / LOSS</b><span>{audit.perUser.length} USERS</span></div>{audit.perUser.map((user: any) => <div className="audit-user-row" key={user.id}><div><b>{user.username}</b><small>{user.settledRounds} rounds · {user.wins} wins · {user.losses} losses</small></div><div><span>Staked {credits(user.staked)}</span><span>Paid {credits(user.paidOut)}</span></div><strong className={user.profitLoss >= 0 ? 'audit-positive' : 'audit-negative'}>{user.profitLoss >= 0 ? '+' : ''}{credits(user.profitLoss)}</strong></div>)}</div>}
+
         {error && <div className="account-error" role="alert">{error}</div>}
         {notice && <div className="admin-notice" role="status">{notice}</div>}
         <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div></div>

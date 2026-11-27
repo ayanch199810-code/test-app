@@ -21,6 +21,7 @@ const {
   createUser,
   deleteSession,
   getActiveGameRound,
+  getAuditMetrics,
   getGameHistory,
   getGameRound,
   getUserForSession,
@@ -164,6 +165,11 @@ app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
     if (String(error.message).includes('UNIQUE constraint failed')) return res.status(409).json({ error: 'That username is already taken.' })
     res.status(500).json({ error: 'Could not create account.' })
   }
+})
+
+app.get('/api/admin/audit', requireAuth, requireAdmin, async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
+  res.json(await getAuditMetrics())
 })
 
 app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {

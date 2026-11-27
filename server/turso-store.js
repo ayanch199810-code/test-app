@@ -318,6 +318,79 @@ export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
   } catch (error) { await transaction.rollback(); throw error }
 }
 
+export async function getAuditMetrics() {
+  const allRounds = await client.execute("SELECT stake_cents, payout_cents, status FROM game_rounds")
+  let settledRounds = 0
+  let wins = 0
+  let losses = 0
+  let totalStakedCents = 0
+  let totalPaidCents = 0
+  let activeStakedCents = 0
+
+  for (const row of allRounds.rows) {
+    const stakeCents = Number(row.stake_cents)
+    const payoutCents = Number(row.payout_cents)
+    if (row.status === 'flying') {
+      activeStakedCents += stakeCents
+      continue
+    }
+    settledRounds += 1
+    totalStakedCents += stakeCents
+    totalPaidCents += payoutCents
+    if (row.status === 'cashed_out') wins += 1
+    else losses += 1
+  }
+
+  const platformProfitCents = totalStakedCents - totalPaidCents
+  const userProfitCents = totalPaidCents - totalStakedCents
+
+  const usersResult = await client.execute('SELECT id, username, role, credits_cents, is_active, created_at FROM users ORDER BY credits_cents DESC')
+  const perUser = []
+  for (const user of usersResult.rows) {
+    if (user.role === 'admin') continue
+    const rounds = await client.execute({ sql: 'SELECT stake_cents, payout_cents, status FROM game_rounds WHERE user_id=?', args: [Number(user.id)] })
+    let stakedCents = 0
+    let paidCents = 0
+    let activeCents = 0
+    let userWins = 0
+    let userLosses = 0
+    for (const round of rounds.rows) {
+      const stakeCents = Number(round.stake_cents)
+      if (round.status === 'flying') { activeCents += stakeCents; continue }
+      stakedCents += stakeCents
+      paidCents += Number(round.payout_cents)
+      if (round.status === 'cashed_out') userWins += 1
+      else userLosses += 1
+    }
+    perUser.push({
+      id: Number(user.id),
+      username: String(user.username),
+      credits: Number(user.credits_cents) / 100,
+      isActive: Number(user.is_active) === 1,
+      settledRounds: userWins + userLosses,
+      wins: userWins,
+      losses: userLosses,
+      staked: stakedCents / 100,
+      paidOut: paidCents / 100,
+      activeStaked: activeCents / 100,
+      profitLoss: (paidCents - stakedCents) / 100,
+      platformProfit: (stakedCents - paidCents) / 100,
+    })
+  }
+
+  return {
+    settledRounds,
+    wins,
+    losses,
+    staked: totalStakedCents / 100,
+    paidOut: totalPaidCents / 100,
+    activeStaked: activeStakedCents / 100,
+    userProfitLoss: userProfitCents / 100,
+    platformProfit: platformProfitCents / 100,
+    perUser,
+  }
+}
+
 export async function getGameHistory(userId, limit = 12) {
   const result = await client.execute({ sql: "SELECT id,stake_cents,crash_point,status,cashed_out_at,payout_cents,created_at FROM game_rounds WHERE user_id=? AND status!='flying' ORDER BY created_at DESC LIMIT ?", args: [userId, limit] })
   return result.rows.map((row) => { const crashPoint=Number(row.crash_point); const cashedOutAt=row.cashed_out_at === null ? null : Number(row.cashed_out_at); return { id: row.id, stake: Number(row.stake_cents) / 100, crashPoint, status: row.status, cashedOutAt, displayMultiplier: row.status === 'cashed_out' && cashedOutAt !== null ? cashedOutAt : crashPoint, payout: Number(row.payout_cents) / 100, createdAt: Number(row.created_at) } })
