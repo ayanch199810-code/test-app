@@ -51,9 +51,12 @@ export default function AviatorGame() {
       if (active) {
         setCurrentRound(active)
         if (active.status === 'cashed_out') {
+          const landedMultiplier = active.multiplier ?? 1
           setCrashPoint(null)
-          setMultiplier(active.multiplier ?? 1)
-          setElapsedSeconds(0)
+          multiplierRef.current = landedMultiplier
+          elapsedRef.current = Math.max(0, Math.log(landedMultiplier) * 8.5)
+          setMultiplier(landedMultiplier)
+          setElapsedSeconds(elapsedRef.current)
           setCurrentBet({ stake: active.stake, cashedOut: true, payout: active.payout ?? 0 })
           betRef.current = { stake: active.stake, cashedOut: true, payout: active.payout ?? 0 }
           setPhase('cashed_out')
@@ -161,10 +164,6 @@ export default function AviatorGame() {
           setHistory((previous) => [point, ...previous].slice(0, 12))
           setPhase('crashed')
         } else if (latest.status === 'cashed_out') {
-          const cashOutMultiplier = latest.multiplier ?? multiplierRef.current
-          multiplierRef.current = cashOutMultiplier
-          setMultiplier(cashOutMultiplier)
-          setElapsedSeconds(Math.max(0, Math.log(cashOutMultiplier) * 8.5))
           setCurrentRound(latest)
           setUser((previous) => previous ? { ...previous, credits: latest['balance'] ?? previous.credits } : previous)
           setPhase('cashed_out')
@@ -226,11 +225,6 @@ export default function AviatorGame() {
       }
       if (!response.ok) throw new Error(body.error || 'Could not cash out.')
       const settledBet = { ...bet, cashedOut: true, payout: body.round.payout as number }
-      const cashOutMultiplier = Number(body.round.multiplier) || multiplierRef.current
-      multiplierRef.current = cashOutMultiplier
-      elapsedRef.current = Math.max(0, Math.log(cashOutMultiplier) * 8.5)
-      setMultiplier(cashOutMultiplier)
-      setElapsedSeconds(elapsedRef.current)
       betRef.current = settledBet
       setCurrentBet(settledBet)
       setCurrentRound(body.round as GameRound)
