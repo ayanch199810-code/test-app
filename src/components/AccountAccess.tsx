@@ -45,7 +45,7 @@ export default function AccountAccess({ onAuthenticated, notice }: Props) {
         <a className="aviator-brand account-brand" href="#game"><span className="brand-mark">✦</span> SKY<span>HIGH</span></a>
         <div className="account-eyebrow">PLAY-CREDIT ARCADE</div>
         <h1>Welcome back</h1>
-        <p className="account-intro">Sign in to keep your demo credits and game history saved on this device.</p>
+        <p className="account-intro">Sign in to access your play credits and continue playing.</p>
         {notice && <div className="admin-notice" role="status">{notice}</div>}
         <form className="account-form" onSubmit={submit}>
           <label htmlFor="account-username">Username</label>
