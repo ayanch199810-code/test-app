@@ -263,9 +263,14 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
 		.admin-lower-grid { grid-template-columns:1fr }
 		.admin-panel { padding:15px }
 	.flight-chart { height:320px }
-	.bet-card { min-height:340px }
+	.bet-card { height:64px; min-height:64px; max-height:64px }
 	.how-to-card { grid-template-columns:38px minmax(0,1fr) }
 	.fairness-note { grid-column:2; padding:11px 0 0; border-left:0; border-top:1px solid rgba(173,195,225,.12) }
+}
+@media (max-width:760px) {
+  .aviator-page { padding-bottom:82px }
+  .bet-card { height:64px; min-height:64px; max-height:64px }
+  .stake-input-wrap { height:44px }
 }
 @media (max-width:420px) {
 	.aviator-nav { gap:10px }
