@@ -21,6 +21,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   const [newPassword, setNewPassword] = useState('')
   const [newStartingCredits, setNewStartingCredits] = useState('1000')
   const [search, setSearch] = useState('')
+  const [adminTab, setAdminTab] = useState<'accounts' | 'create'>('accounts')
 
   const normalizeUser = (value: Account): Account => ({ ...value, isActive: value.isActive === true || (value as unknown as {is_active?: number}).is_active === 1 })
   const selectedUser = users.find((user) => user.id === selectedId) ?? null
@@ -141,10 +142,11 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
 
         {error && <div className="account-error" role="alert">{error}</div>}
         {notice && <div className="admin-notice" role="status">{notice}</div>}
-        <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div></div>
-        <form className="admin-create-user" onSubmit={createUser}><div><span className="section-kicker">QUICK USER CREATE</span><h3>Create account</h3></div><input aria-label="New username" minLength={3} maxLength={24} required placeholder="Username" value={newUsername} onChange={(event) => setNewUsername(event.target.value)} /><input aria-label="New password" type="password" minLength={6} maxLength={128} required placeholder="Password (6+ characters)" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><input aria-label="Starting credits" type="number" min="0" max="10000000" step="0.01" required placeholder="Starting credits" value={newStartingCredits} onChange={(event) => setNewStartingCredits(event.target.value)} /><button type="submit" disabled={busy}>{busy ? 'WORKING…' : 'CREATE ACCOUNT'}</button></form>
+        <div className="admin-tabs"><button type="button" aria-pressed={adminTab === 'accounts'} className={adminTab === 'accounts' ? 'admin-tab-active' : ''} onClick={() => setAdminTab('accounts')}>Accounts</button><button type="button" aria-pressed={adminTab === 'create'} className={adminTab === 'create' ? 'admin-tab-active' : ''} onClick={() => setAdminTab('create')}>Create User</button></div>
+        {adminTab === 'accounts' && <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div></div>}
+        {adminTab === 'create' && <form className="admin-create-user" onSubmit={createUser}><div><span className="section-kicker">QUICK USER CREATE</span><h3>Create account</h3></div><input aria-label="New username" minLength={3} maxLength={24} required placeholder="Username" value={newUsername} onChange={(event) => setNewUsername(event.target.value)} /><input aria-label="New password" type="password" minLength={6} maxLength={128} required placeholder="Password (6+ characters)" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><input aria-label="Starting credits" type="number" min="0" max="10000000" step="0.01" required placeholder="Starting credits" value={newStartingCredits} onChange={(event) => setNewStartingCredits(event.target.value)} /><button type="submit" disabled={busy}>{busy ? 'WORKING…' : 'CREATE ACCOUNT'}</button></form>}
 
-        <div className="admin-user-list">
+        {adminTab === 'accounts' && <div className="admin-user-list">
           <div className="admin-list-heading"><b>ACCOUNTS</b><span>{filteredUsers.length} OF {users.length} USERS</span><button type="button" className="admin-refresh" onClick={() => void loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))}>Refresh</button></div>
           {filteredUsers.map((user) => <div className={`admin-user-row ${user.id === selectedId ? 'admin-user-selected' : ''}`} key={user.id}>
             <button type="button" className="admin-user-select" onClick={() => { setSelectedId(user.id); setError(''); setNotice('') }}>
@@ -155,9 +157,9 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
             {user.role !== 'admin' && <button type="button" className={`admin-status-button ${user.isActive ? '' : 'is-suspended'}`} onClick={() => toggleUser(user)}>{user.isActive ? 'SUSPEND' : 'REACTIVATE'}</button>}
           </div>)}
           {filteredUsers.length === 0 && <div className="admin-empty">No matching accounts found.</div>}
-        </div>
+        </div>}
 
-        {selectedUser && <div className="admin-lower-grid">
+        {adminTab === 'accounts' && selectedUser && <div className="admin-lower-grid">
           <form className="admin-adjust-form" onSubmit={applyCredits}>
             <span className="section-kicker">CREDIT CONTROLS</span>
             <h3>{selectedUser.username}<span> · {credits(selectedUser.credits)} credits</span></h3>

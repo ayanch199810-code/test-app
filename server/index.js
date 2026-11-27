@@ -110,23 +110,6 @@ function requireAdmin(req, res, next) {
 
 app.use('/api', (req, res, next) => mutationMethods.has(req.method) ? sameOrigin(req, res, next) : next())
 
-app.post('/api/auth/register', limitAttempts, async (req, res) => {
-  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
-  const password = typeof req.body?.password === 'string' ? req.body.password : ''
-  if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(username)) return res.status(400).json({ error: 'Username must be 3–24 letters, numbers, dots, dashes, or underscores.' })
-  if (password.length < 12 || password.length > 128) return res.status(400).json({ error: 'Password must be 12–128 characters.' })
-  try {
-    const user = await createUser(username, password)
-    const session = await createSession(user.id)
-    setSessionCookie(res, session.token)
-    res.status(201).json({ user })
-  } catch (error) {
-    if (String(error.message).includes('UNIQUE constraint failed')) return res.status(409).json({ error: 'That username is already taken.' })
-    console.error('Registration failed:', error.message)
-    res.status(500).json({ error: 'Could not create account.' })
-  }
-})
-
 app.post('/api/auth/login', limitAttempts, async (req, res) => {
   const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
   const password = typeof req.body?.password === 'string' ? req.body.password : ''
