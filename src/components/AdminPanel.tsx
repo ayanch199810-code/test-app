@@ -35,7 +35,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
 
 
   const loadUsers = useCallback(async () => {
-    const response = await fetch('/api/admin/users')
+    const response = await fetch('/api/admin/users', { cache: 'no-store' })
     const body = await response.json()
     if (!response.ok) throw new Error(body.error || 'Could not load users.')
     setUsers((body.users as Account[]).map(normalizeUser))
@@ -50,6 +50,8 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   }, [])
 
   useEffect(() => {
+    setSearch('')
+    setStatusFilter('all')
     loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))
   }, [loadUsers])
 
@@ -121,7 +123,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
       const body = await response.json()
       if (!response.ok) throw new Error(body.error || 'Could not update account status.')
       setUsers((previous) => previous.map((entry) => entry.id === user.id ? normalizeUser(body.user as Account) : entry))
-      setNotice(`${user.username} ${body.user.isActive ? 'reactivated' : 'suspended'}.`)
+      setNotice(`${normalizeUser(body.user as Account).username} ${normalizeUser(body.user as Account).isActive ? 'reactivated' : 'suspended'}.`)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Could not update account status.')
     }
