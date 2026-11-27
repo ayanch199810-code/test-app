@@ -5,6 +5,7 @@ import AdminPanel from './AdminPanel'
 type Phase = 'ready' | 'flying' | 'cashed_out' | 'crashed'
 type RoundBet = { stake: number; cashedOut: boolean; payout: number }
 type GameRound = { id: string; stake: number; startedAt: number; status: 'flying' | 'cashed_out' | 'crashed'; multiplier?: number; crashPoint?: number; payout?: number; balance?: number }
+type RoundHistory = { crashPoint: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }
 
 const QUICK_STAKES = [25, 50, 100, 250]
 
@@ -24,7 +25,10 @@ export default function AviatorGame() {
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [crashPoint, setCrashPoint] = useState<number | null>(null)
   const [currentBet, setCurrentBet] = useState<RoundBet | null>(null)
-  const [history, setHistory] = useState<number[]>([])
+  const [history, setHistory] = useState<RoundHistory[]>([])
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const [ledgerOpen, setLedgerOpen] = useState(false)
+  const [ledger, setLedger] = useState<Array<{ id: number; amount: number; balanceAfter: number; reason: string; actor: string | null; createdAt: number }>>([])
   const [round, setRound] = useState(1)
   const [currentRound, setCurrentRound] = useState<GameRound | null>(null)
   const elapsedRef = useRef(0)
@@ -44,8 +48,8 @@ export default function AviatorGame() {
       if (!activeResponse.ok || !historyResponse.ok) throw new Error('Could not load your saved game data.')
       const activeData = await activeResponse.json()
       const historyData = await historyResponse.json()
-      const rounds = historyData.rounds as Array<{ crashPoint: number }>
-      setHistory(rounds.map((entry) => entry.crashPoint))
+      const rounds = historyData.rounds as Array<{ crashPoint: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }>
+      setHistory(rounds.map((entry) => ({ crashPoint: entry.crashPoint, status: entry.status, payout: entry.payout, cashedOutAt: entry.cashedOutAt })))
       setRound(rounds.length + 1)
       const active = activeData.round as GameRound | null
       if (active) {
@@ -161,7 +165,7 @@ export default function AviatorGame() {
           setMultiplier(point)
           setCurrentRound(latest)
           setUser((previous) => previous ? { ...previous, credits: latest['balance'] ?? previous.credits } : previous)
-          setHistory((previous) => [point, ...previous].slice(0, 12))
+          setHistory((previous) => { const entry: RoundHistory = { crashPoint: point, status: 'crashed', payout: 0, cashedOutAt: null }; return [entry, ...previous].slice(0, 12) })
           setPhase('crashed')
         } else if (latest.status === 'cashed_out') {
           setCurrentRound(latest)
@@ -223,7 +227,7 @@ export default function AviatorGame() {
         setMultiplier(point)
         setCurrentRound(body.round as GameRound)
         setUser((previous) => previous ? { ...previous, credits: body.round.balance as number } : previous)
-        setHistory((previous) => [point, ...previous].slice(0, 12))
+        setHistory((previous) => { const entry: RoundHistory = { crashPoint: point, status: 'crashed', payout: 0, cashedOutAt: null }; return [entry, ...previous].slice(0, 12) })
         setPhase('crashed')
         throw new Error(body.error || 'The plane flew away before cash-out reached the server.')
       }
@@ -233,6 +237,8 @@ export default function AviatorGame() {
       setCurrentBet(settledBet)
       setCurrentRound(body.round as GameRound)
       setUser((previous) => previous ? { ...previous, credits: body.balance as number } : previous)
+      const landed = Number(body.round.multiplier)
+      if (Number.isFinite(landed) && landed >= 1.01) setHistory((previous) => { const entry: RoundHistory = { crashPoint: landed, status: 'cashed_out', payout: body.round.payout as number, cashedOutAt: landed }; return [entry, ...previous].slice(0, 12) })
       setPhase('cashed_out')
     } catch (error) {
       setServerError(error instanceof Error ? error.message : 'Could not cash out.')
@@ -276,7 +282,7 @@ export default function AviatorGame() {
         <div className="aviator-account-actions">
           {user.role === 'admin' && <button className="admin-open-button" type="button" onClick={() => setAdminOpen(true)}>ADMIN</button>}
           <div className="credit-pill"><span className="credit-icon">◈</span> {formatCredits(balance)} <small>PLAY CREDITS</small></div>
-          <button className="account-user-button" type="button" onClick={() => void logout()} title="Sign out">{user.username} <span>↗</span></button>
+          <div className="account-menu-wrap"><button className="account-user-button" type="button" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>{user.username} <span>⌄</span></button>{accountMenuOpen && <div className="account-menu"><button type="button" onClick={async () => { setAccountMenuOpen(false); setLedgerOpen(true); try { const response=await fetch('/api/account/ledger'); const body=await response.json(); if (response.ok) setLedger(body.entries) } catch { setLedger([]) } }}>Credit ledger</button><button type="button" onClick={() => void logout()}>Sign out</button></div>}</div>
         </div>
       </header>
 
@@ -295,7 +301,7 @@ export default function AviatorGame() {
           <section className={`flight-card ${phase === 'crashed' ? 'flight-crashed' : ''}`} aria-label="Crash game round">
             <div className="flight-card-top">
               <div className="round-status"><span className={`status-dot ${phase}`} />{phase === 'ready' ? 'PLANE READY' : phase === 'flying' ? 'IN FLIGHT' : 'FLIGHT ENDED'}</div>
-              <div className="recent-mini">LAST <b>{history.slice(0, 3).map((value) => `${value.toFixed(2)}×`).join('   ')}</b></div>
+              <div className="recent-mini">LAST <b>{history.slice(0, 3).map((round) => `${round.crashPoint.toFixed(2)}×`).join('   ')}</b></div>
             </div>
 
             <div className="flight-chart">
@@ -373,7 +379,7 @@ export default function AviatorGame() {
         <section className="history-card" aria-label="Recent crash results">
           <div className="history-title"><div><span className="section-kicker">ROUND HISTORY</span><h2>Recent flights</h2></div><span className="history-count">{history.length} RESULTS</span></div>
           <div className="history-list">
-            {history.map((value, index) => <span className={`history-multiplier ${value < 2 ? 'history-low' : value < 5 ? 'history-mid' : 'history-high'}`} key={`${value}-${index}`}>{value.toFixed(2)}×</span>)}
+            {history.map((round, index) => <span className={`history-multiplier ${round.status === 'crashed' ? 'history-low' : 'history-high'}`} key={`${round.crashPoint}-${index}`}><small>{round.status === 'cashed_out' ? 'WIN' : 'LOSS'}</small>{round.crashPoint.toFixed(2)}×</span>)}
           </div>
         </section>
 
@@ -385,7 +391,8 @@ export default function AviatorGame() {
 
         <footer className="aviator-footer">SKYHIGH ARCADE <span>·</span> PLAY RESPONSIBLY, EVEN WITH PRETEND CREDITS</footer>
       </section>
-      {adminOpen && user.role === 'admin' && <AdminPanel onClose={() => setAdminOpen(false)} onAccountUpdated={(updated) => setUser((previous) => previous?.id === updated.id ? updated : previous)} />}
+      {ledgerOpen && <div className="ledger-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLedgerOpen(false) }}><section className="user-ledger-panel" role="dialog" aria-modal="true" aria-labelledby="ledger-title"><header className="ledger-panel-header"><div><span className="section-kicker">MY ACCOUNT</span><h2 id="ledger-title">Credit ledger</h2></div><button type="button" onClick={() => setLedgerOpen(false)} aria-label="Close ledger">×</button></header><div className="ledger-panel-list">{ledger.map((entry) => <div className="ledger-panel-row" key={entry.id}><div><b>{entry.reason}</b><small>{new Date(entry.createdAt).toLocaleString()}</small></div><span className={entry.amount >= 0 ? 'ledger-positive' : 'ledger-negative'}>{entry.amount > 0 ? '+' : ''}{formatCredits(entry.amount)}<small>→ {formatCredits(entry.balanceAfter)}</small></span></div>)}{ledger.length === 0 && <div className="ledger-empty">No credit activity yet.</div>}</div></section></div>}
+            {adminOpen && user.role === 'admin' && <AdminPanel onClose={() => setAdminOpen(false)} onAccountUpdated={(updated) => setUser((previous) => previous?.id === updated.id ? updated : previous)} />}
     </main>
   )
 }

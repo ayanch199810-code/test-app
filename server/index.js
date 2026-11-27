@@ -151,6 +151,10 @@ app.post('/api/auth/logout', requireAuth, async (req, res) => {
 app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: req.user }))
 
 app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => res.json({ users: await listUsers() }))
+app.get('/api/account/ledger', requireAuth, async (req, res) => {
+  res.json({ entries: await getUserLedger(req.user.id) })
+})
+
 app.get('/api/admin/users/:id/ledger', requireAuth, requireAdmin, async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid user id.' })

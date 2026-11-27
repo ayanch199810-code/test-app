@@ -135,7 +135,7 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
 .history-title h2 { font-size:15px }
 .history-count { padding:5px 7px; font-size:8px }
 .history-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:15px }
-.history-multiplier { min-width:70px; padding:8px 10px; border-radius:7px; text-align:center; font-size:11px; font-weight:800; letter-spacing:.2px }
+.history-multiplier { min-width:70px; padding:8px 10px; border-radius:7px; text-align:center; font-size:11px; font-weight:800; letter-spacing:.2px; white-space:nowrap }
 .history-low { color:#ff8b9a; background:rgba(255,101,122,.1) }
 .history-mid { color:#9bd9ff; background:rgba(105,184,239,.1) }
 .history-high { color:#91f0c1; background:rgba(120,237,187,.1) }
@@ -284,3 +284,24 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
 	.flight-chart { height:285px }
 	.flight-footer { align-items:flex-start; flex-direction:column; justify-content:center; gap:4px; padding:8px 13px; font-size:9px }
 }
+
+.account-menu-wrap { position:relative }
+.account-menu { position:absolute; z-index:30; top:calc(100% + 8px); right:0; width:150px; padding:6px; border:1px solid rgba(173,195,225,.14); border-radius:9px; background:#101a29; box-shadow:0 14px 35px rgba(0,0,0,.45) }
+.account-menu button { width:100%; padding:9px 10px; border:0; border-radius:6px; background:none; color:#c7d3e3; text-align:left; font-size:11px; font-weight:700; cursor:pointer }
+.account-menu button:hover { background:rgba(120,237,187,.08); color:#9af4c9 }
+.ledger-overlay { position:fixed; z-index:25; inset:0; display:grid; place-items:center; padding:16px; background:rgba(1,5,12,.76); backdrop-filter:blur(8px) }
+.user-ledger-panel { width:min(620px,100%); max-height:min(78vh,620px); overflow:hidden; border:1px solid rgba(173,195,225,.14); border-radius:15px; background:#0b1422; box-shadow:0 25px 100px rgba(0,0,0,.5) }
+.ledger-panel-header { display:flex; justify-content:space-between; align-items:flex-start; padding:18px; border-bottom:1px solid rgba(173,195,225,.09) }
+.ledger-panel-header h2 { margin:5px 0 0; font-size:20px }
+.ledger-panel-header button { width:34px; height:34px; border:1px solid rgba(173,195,225,.13); border-radius:8px; background:#111e2f; color:#bac7d6; font-size:22px; cursor:pointer }
+.ledger-panel-list { max-height:calc(min(78vh,620px) - 74px); overflow:auto }
+.ledger-panel-row { display:flex; justify-content:space-between; gap:12px; padding:12px 18px; border-bottom:1px solid rgba(173,195,225,.07) }
+.ledger-panel-row > div { display:flex; flex-direction:column; gap:4px }
+.ledger-panel-row b { color:#ccd7e5; font-size:11px }
+.ledger-panel-row small { color:#7d8ba0; font-size:9px }
+.ledger-panel-row > span { display:flex; flex-direction:column; align-items:flex-end; font-size:11px; font-weight:800; white-space:nowrap }
+.ledger-empty { padding:30px; color:#7d8ba0; text-align:center; font-size:11px }
+.history-multiplier { display:flex; flex-direction:column; gap:3px }
+.history-multiplier small { font-size:7px; letter-spacing:.8px }
+.history-multiplier.history-low small { color:#ff9daa }
+.history-multiplier.history-high small { color:#78edbb }
