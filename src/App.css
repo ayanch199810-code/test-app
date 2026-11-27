@@ -321,3 +321,15 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
   .admin-create-user > div { grid-column:1 / -1 }
   .admin-create-user button { grid-column:1 / -1 }
 }
+.admin-tools { display:grid; grid-template-columns:minmax(180px,1fr) auto; align-items:center; gap:8px; margin:0 0 10px }
+.admin-search { height:38px; display:flex; align-items:center; gap:7px; padding:0 10px; border:1px solid rgba(173,195,225,.13); border-radius:8px; background:#09111d }
+.admin-search span { color:#78edbb }
+.admin-search input { width:100%; border:0; outline:0; background:none; color:#edf4fc; font:inherit; font-size:11px }
+.admin-status-filter { display:flex; gap:5px }
+.admin-status-filter button { height:34px; padding:0 9px; border:1px solid rgba(173,195,225,.12); border-radius:7px; background:#101a29; color:#8796aa; font-size:9px; font-weight:800; cursor:pointer }
+.admin-status-filter button.filter-active { border-color:rgba(120,237,187,.35); background:rgba(120,237,187,.08); color:#9af4c9 }
+@media (max-width:760px) {
+  .admin-tools { grid-template-columns:1fr }
+  .admin-status-filter { justify-content:space-between }
+  .admin-status-filter button { flex:1 }
+}

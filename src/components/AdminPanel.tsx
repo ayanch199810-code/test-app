@@ -18,8 +18,17 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
   const [busy, setBusy] = useState(false)
   const [newUsername, setNewUsername] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all')
 
   const selectedUser = users.find((user) => user.id === selectedId) ?? null
+  const filteredUsers = users.filter((user) => {
+    const matchesSearch = user.username.toLowerCase().includes(search.trim().toLowerCase())
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' ? user.isActive : !user.isActive)
+    return matchesSearch && matchesStatus
+  })
+
+
 
   const loadUsers = useCallback(async () => {
     const response = await fetch('/api/admin/users')
@@ -124,11 +133,12 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
         <p className="admin-disclaimer">Manage accounts and virtual credits. Every credit change is recorded in the ledger.</p>
         {error && <div className="account-error" role="alert">{error}</div>}
         {notice && <div className="admin-notice" role="status">{notice}</div>}
+        <div className="admin-tools"><div className="admin-search"><span>⌕</span><input aria-label="Search users" placeholder="Search username" value={search} onChange={(event) => setSearch(event.target.value)} /></div><div className="admin-status-filter"><button type="button" className={statusFilter === 'all' ? 'filter-active' : ''} onClick={() => setStatusFilter('all')}>All</button><button type="button" className={statusFilter === 'active' ? 'filter-active' : ''} onClick={() => setStatusFilter('active')}>Active</button><button type="button" className={statusFilter === 'suspended' ? 'filter-active' : ''} onClick={() => setStatusFilter('suspended')}>Suspended</button></div></div>
         <form className="admin-create-user" onSubmit={createUser}><div><span className="section-kicker">QUICK USER CREATE</span><h3>Create account</h3></div><input aria-label="New username" minLength={3} maxLength={24} required placeholder="Username" value={newUsername} onChange={(event) => setNewUsername(event.target.value)} /><input aria-label="New password" type="password" minLength={12} maxLength={128} required placeholder="Password (12+ characters)" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><button type="submit" disabled={busy}>{busy ? 'WORKING…' : 'CREATE & ADD 1,000 CR'}</button></form>
 
         <div className="admin-user-list">
-          <div className="admin-list-heading"><b>ACCOUNTS</b><span>{users.length} TOTAL</span></div>
-          {users.map((user) => <div className={`admin-user-row ${user.id === selectedId ? 'admin-user-selected' : ''}`} key={user.id}>
+          <div className="admin-list-heading"><b>ACCOUNTS</b><span>{filteredUsers.length} OF {users.length}</span></div>
+          {filteredUsers.map((user) => <div className={`admin-user-row ${user.id === selectedId ? 'admin-user-selected' : ''}`} key={user.id}>
             <button type="button" className="admin-user-select" onClick={() => { setSelectedId(user.id); setError(''); setNotice('') }}>
               <span className="admin-avatar">{user.username.slice(0, 1).toUpperCase()}</span>
               <span className="admin-username"><b>{user.username}</b><small>{user.role} · {user.isActive ? 'active' : 'suspended'}</small></span>
@@ -136,7 +146,7 @@ export default function AdminPanel({ onClose, onAccountUpdated }: Props) {
             </button>
             {user.role !== 'admin' && <button type="button" className={`admin-status-button ${user.isActive ? '' : 'is-suspended'}`} onClick={() => toggleUser(user)}>{user.isActive ? 'SUSPEND' : 'REACTIVATE'}</button>}
           </div>)}
-          {users.length === 0 && <div className="admin-empty">No accounts found.</div>}
+          {filteredUsers.length === 0 && <div className="admin-empty">No matching accounts found.</div>}
         </div>
 
         {selectedUser && <div className="admin-lower-grid">
