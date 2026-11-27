@@ -22,6 +22,7 @@ export default function AdminPanel({ onClose, onAccountUpdated, onPasswordChange
   const [newStartingCredits, setNewStartingCredits] = useState('1000')
   const [search, setSearch] = useState('')
   const [adminTab, setAdminTab] = useState<'accounts' | 'create' | 'security'>('accounts')
+  const [accountAction, setAccountAction] = useState<'credits' | 'password'>('credits')
 
   const normalizeUser = (value: Account): Account => ({ ...value, isActive: value.isActive === true || (value as unknown as {is_active?: number}).is_active === 1 })
   const selectedUser = users.find((user) => user.id === selectedId) ?? null
@@ -188,7 +189,7 @@ export default function AdminPanel({ onClose, onAccountUpdated, onPasswordChange
         {adminTab === 'accounts' && <div className="admin-user-list">
           <div className="admin-list-heading"><b>ACCOUNTS</b><span>{filteredUsers.length} OF {users.length} USERS</span><button type="button" className="admin-refresh" onClick={() => void loadUsers().catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'Could not load users.'))}>Refresh</button></div>
           {filteredUsers.map((user) => <div className={`admin-user-row ${user.id === selectedId ? 'admin-user-selected' : ''}`} key={user.id}>
-            <button type="button" className="admin-user-select" onClick={() => { setSelectedId(user.id); setError(''); setNotice('') }}>
+            <button type="button" className="admin-user-select" disabled={busy} onClick={() => { setSelectedId(user.id); setAccountAction('credits'); setError(''); setNotice('') }}>
               <span className="admin-avatar">{user.username.slice(0, 1).toUpperCase()}</span>
               <span className="admin-username"><b>{user.username}</b><small>{user.role} · {user.isActive ? 'active' : 'suspended'}</small></span>
               <strong>{credits(user.credits)} <small>CR</small></strong>
@@ -198,7 +199,15 @@ export default function AdminPanel({ onClose, onAccountUpdated, onPasswordChange
           {filteredUsers.length === 0 && <div className="admin-empty">No matching accounts found.</div>}
         </div>}
 
-        {adminTab === 'accounts' && selectedUser && <div className="admin-lower-grid">
+        {adminTab === 'accounts' && selectedUser && <div className="admin-account-actions" aria-label={`Actions for ${selectedUser.username}`}>
+          <div className="admin-selected-account"><span>MANAGING ACCOUNT</span><strong>{selectedUser.username}</strong></div>
+          <div className="admin-account-action-buttons">
+            <button type="button" aria-pressed={accountAction === 'credits'} disabled={busy} onClick={() => { setAccountAction('credits'); setError(''); setNotice('') }}>Credits &amp; activity</button>
+            {selectedUser.role === 'user' && <button type="button" aria-pressed={accountAction === 'password'} disabled={busy} onClick={() => { setAccountAction('password'); setError(''); setNotice('') }}>Reset password</button>}
+          </div>
+        </div>}
+
+        {adminTab === 'accounts' && selectedUser && (accountAction === 'credits' || selectedUser.role === 'admin') && <div className="admin-lower-grid">
           <form className="admin-adjust-form" onSubmit={applyCredits}>
             <span className="section-kicker">CREDIT CONTROLS</span>
             <h3>{selectedUser.username}<span> · {credits(selectedUser.credits)} credits</span></h3>
@@ -223,7 +232,7 @@ export default function AdminPanel({ onClose, onAccountUpdated, onPasswordChange
             </div>
           </div>
         </div>}
-        {adminTab === 'accounts' && selectedUser?.role === 'user' && <form key={selectedUser.id} className="admin-adjust-form admin-password-form" onSubmit={(event) => void changePassword(event, 'user')}>
+        {adminTab === 'accounts' && accountAction === 'password' && selectedUser?.role === 'user' && <form key={selectedUser.id} className="admin-adjust-form admin-password-form" onSubmit={(event) => void changePassword(event, 'user')}>
           <span className="section-kicker">ACCOUNT SECURITY</span><h3>Reset password for {selectedUser.username}</h3>
           <p>The user will be signed out on all devices.</p>
           <label htmlFor="reset-admin-password">Your admin password</label><input id="reset-admin-password" name="currentPassword" type="password" autoComplete="current-password" maxLength={128} required />
