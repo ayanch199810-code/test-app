@@ -154,9 +154,11 @@ app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
   const password = typeof req.body?.password === 'string' ? req.body.password : ''
   if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(username)) return res.status(400).json({ error: 'Username must be 3–24 letters, numbers, dots, dashes, or underscores.' })
-  if (password.length < 12 || password.length > 128) return res.status(400).json({ error: 'Password must be 12–128 characters.' })
+  if (password.length < 6 || password.length > 128) return res.status(400).json({ error: 'Password must be 6–128 characters.' })
+  const startingCredits = Number(req.body?.startingCredits)
+  if (!Number.isFinite(startingCredits) || startingCredits < 0 || startingCredits > 10000000) return res.status(400).json({ error: 'Starting credits must be between 0 and 10,000,000.' })
   try {
-    const user = await createUser(username, password, 'user')
+    const user = await createUser(username, password, 'user', startingCredits)
     res.status(201).json({ user })
   } catch (error) {
     if (String(error.message).includes('UNIQUE constraint failed')) return res.status(409).json({ error: 'That username is already taken.' })

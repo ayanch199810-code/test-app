@@ -124,14 +124,14 @@ async function audit(userId, actorId, amountCents, balanceCents, reason, created
   await client.execute({ sql: 'INSERT INTO credit_ledger (user_id, actor_user_id, amount_cents, balance_after_cents, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)', args: [userId, actorId, amountCents, balanceCents, reason, createdAt] })
 }
 
-export async function createUser(username, password, role = 'user') {
+export async function createUser(username, password, role = 'user', startingCredits = 1000) {
   const createdAt = now()
   const encoded = await passwordHash(password)
   const transaction = await client.transaction('write')
   try {
-    const inserted = await transaction.execute({ sql: 'INSERT INTO users (username, password_hash, role, credits_cents, is_active, created_at) VALUES (?, ?, ?, 100000, 1, ?)', args: [username, encoded, role, createdAt] })
+    const inserted = await transaction.execute({ sql: 'INSERT INTO users (username, password_hash, role, credits_cents, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)', args: [username, encoded, role, Math.round(Number(startingCredits) * 100), createdAt] })
     const id = Number(inserted.lastInsertRowid)
-    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id, actor_user_id, amount_cents, balance_after_cents, reason, created_at) VALUES (?, ?, 100000, 100000, ?, ?)', args: [id, id, 'Welcome play credits', createdAt] })
+    await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id, actor_user_id, amount_cents, balance_after_cents, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)', args: [id, id, Math.round(Number(startingCredits) * 100), Math.round(Number(startingCredits) * 100), 'Welcome play credits', createdAt] })
     await transaction.commit()
     return getUserById(id)
   } catch (error) { await transaction.rollback(); throw error }
