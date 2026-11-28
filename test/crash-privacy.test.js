@@ -33,7 +33,12 @@ test('active flights never reveal crash points through game endpoints', async ()
     headers: { Cookie: `aviator_session=${session.token}`, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
-  const started = await request('/api/game/start', 'POST', { stake: 50 })
+  for (const stake of [1, 50, 99.99, 99.999]) {
+    const invalid = await request('/api/game/start', 'POST', { stake })
+    assert.equal(invalid.status, 400)
+    assert.match((await invalid.json()).error, /minimum stake is 100/i)
+  }
+  const started = await request('/api/game/start', 'POST', { stake: 100 })
   assert.equal(started.status, 201)
   assert.match(started.headers.get('cache-control'), /no-store/)
   const { round } = await started.json()
@@ -59,7 +64,7 @@ test('active flights never reveal crash points through game endpoints', async ()
   assert.equal(crashed.crashPoint, 1.5)
   assert.equal((await (await request('/api/game/history')).json()).rounds[0].crashPoint, 1.5)
 
-  const next = (await (await request('/api/game/start', 'POST', { stake: 50 })).json()).round
+  const next = (await (await request('/api/game/start', 'POST', { stake: 100 })).json()).round
   await db.execute({ sql: 'UPDATE game_rounds SET crash_point=20, created_at=? WHERE id=?', args: [Date.now() - 6000, next.id] })
   const cashout = await request(`/api/game/${next.id}/cashout`, 'POST', { multiplier: 1.5 })
   assert.equal(cashout.status, 200)

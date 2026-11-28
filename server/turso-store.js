@@ -301,6 +301,7 @@ export async function refillUserCredits(userId) {
 export async function startGameRound(userId, stake) {
   const stakeCents = cents(stake)
   if (stakeCents === null || stakeCents <= 0) return { error: 'invalid_stake' }
+  if (Number(stake) < 100) return { error: 'minimum_stake' }
   const id = randomBytes(16).toString('hex')
   const draw = randomInt(0, 1000000) / 1000000
   const crashPoint = Math.min(20, Math.max(1.01, Math.floor((1 / (1 - draw)) * 100) / 100))

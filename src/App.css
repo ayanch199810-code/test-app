@@ -242,13 +242,11 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
   .flight-chart { height:clamp(220px,38vh,310px) }
   .bet-card { position:fixed; z-index:15; left:10px; right:10px; bottom:8px; min-height:0; max-height:94px; padding:9px 10px; border-radius:12px; background:rgba(11,20,34,.96); backdrop-filter:blur(12px); box-shadow:0 -10px 35px rgba(0,0,0,.38) }
   .bet-card-heading,.stake-label,.quick-stakes,.balance-row,.reset-button,.play-only-note { display:none }
-  .stake-input-wrap { position:absolute; left:10px; bottom:10px; width:112px; height:44px }
-  .step-button { display:none }
-  .stake-input-wrap { grid-template-columns:1fr }
-  .bet-card .action-button { position:absolute; right:10px; bottom:10px; width:calc(100% - 142px); height:44px; min-height:44px; margin:0 }
+  .stake-input-wrap { position:absolute; left:10px; bottom:10px; width:150px; height:44px; grid-template-columns:36px minmax(0,1fr) 36px }
+  .bet-card .action-button { position:absolute; right:10px; bottom:10px; width:calc(100% - 180px); height:44px; min-height:44px; margin:0 }
   .cashout-button { height:44px; min-height:44px }
-  .flight-note,.bet-locked,.result-box { position:absolute; right:10px; bottom:10px; width:calc(100% - 142px); min-height:44px; max-height:44px; margin:0 }
-  .next-round-button { position:absolute; right:10px; bottom:10px; width:calc(100% - 142px); height:44px; min-height:44px; margin:0 }
+  .flight-note,.bet-locked,.result-box { position:absolute; right:10px; bottom:10px; width:calc(100% - 180px); min-height:44px; max-height:44px; margin:0 }
+  .next-round-button { position:absolute; right:10px; bottom:10px; width:calc(100% - 180px); height:44px; min-height:44px; margin:0 }
 	.aviator-topbar { height:60px; padding:0 16px }
 	.aviator-nav { gap:16px }
 	.aviator-nav a { font-size:10px }

@@ -7,7 +7,9 @@ type RoundBet = { stake: number; cashedOut: boolean; payout: number }
 type GameRound = { id: string; stake: number; startedAt: number; crashPoint?: number; status: 'flying' | 'cashed_out' | 'crashed'; multiplier?: number; payout?: number; balance?: number }
 type RoundHistory = { crashPoint: number; displayMultiplier: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }
 
-const QUICK_STAKES = [25, 50, 100, 250]
+const MIN_STAKE = 100
+const STAKE_STEP = 10
+const QUICK_STAKES = [100, 250, 500, 1000]
 
 function formatCredits(value: number) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value)
@@ -21,7 +23,7 @@ export default function AviatorGame() {
   const [signInNotice, setSignInNotice] = useState('')
   const [serverError, setServerError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [stakeInput, setStakeInput] = useState('50')
+  const [stakeInput, setStakeInput] = useState(String(MIN_STAKE))
   const [multiplier, setMultiplier] = useState(1)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [crashPoint, setCrashPoint] = useState<number | null>(null)
@@ -256,7 +258,7 @@ export default function AviatorGame() {
   }
 
   const launchFlight = async () => {
-    if (phase !== 'ready' || !user || !Number.isFinite(stake) || stake <= 0 || stake > balance) return
+    if (phase !== 'ready' || !user || !Number.isFinite(stake) || stake < MIN_STAKE || stake > balance) return
     setBusy(true)
     setServerError('')
     try {
@@ -350,7 +352,7 @@ export default function AviatorGame() {
   }, [phase, busy, currentRound])
 
   const stake = Number(stakeInput)
-  const canPlaceBet = phase === 'ready' && !currentBet && !busy && Number.isFinite(stake) && stake > 0 && stake <= balance
+  const canPlaceBet = phase === 'ready' && !currentBet && !busy && Number.isFinite(stake) && stake >= MIN_STAKE && stake <= balance
 
   const nextRound = () => {
     if ((phase !== 'crashed' && phase !== 'cashed_out') || currentRound?.status === 'flying') return
@@ -508,17 +510,17 @@ export default function AviatorGame() {
           <aside className="bet-card" aria-label="Play credits controls">
             <div className="bet-card-heading"><div><span className="section-kicker">YOUR FLIGHT</span><h2>Place a stake</h2></div><span className="demo-chip">DEMO</span></div>
 
-            <label className="stake-label" htmlFor="stake-input">Stake <span>PLAY CREDITS</span></label>
+            <label className="stake-label" htmlFor="stake-input">Stake <span>MIN 100 PLAY CREDITS</span></label>
             <div className="stake-input-wrap">
-              <button type="button" className="step-button" aria-label="Decrease stake" onClick={() => setStakeInput(String(Math.max(1, (Number(stakeInput) || 1) - 10)))} disabled={phase !== 'ready' || Boolean(currentBet)}>−</button>
-              <input id="stake-input" type="number" min="1" max={balance} step="10" value={stakeInput} onChange={(event) => setStakeInput(event.target.value)} disabled={phase !== 'ready' || Boolean(currentBet)} />
-              <button type="button" className="step-button" aria-label="Increase stake" onClick={() => setStakeInput(String(Math.min(balance, (Number(stakeInput) || 0) + 10)))} disabled={phase !== 'ready' || Boolean(currentBet)}>+</button>
+              <button type="button" className="step-button" aria-label="Decrease stake" onClick={() => setStakeInput(String(Math.max(MIN_STAKE, (Number(stakeInput) || MIN_STAKE) - STAKE_STEP)))} disabled={phase !== 'ready' || Boolean(currentBet) || busy || stake <= MIN_STAKE}>−</button>
+              <input id="stake-input" aria-label="Stake (minimum 100 play credits)" type="number" min={MIN_STAKE} max={Math.max(MIN_STAKE, balance)} step="0.01" value={stakeInput} onChange={(event) => setStakeInput(event.target.value)} disabled={phase !== 'ready' || Boolean(currentBet) || busy} />
+              <button type="button" className="step-button" aria-label="Increase stake" onClick={() => setStakeInput(String(Math.max(MIN_STAKE, Math.min(balance, (Number(stakeInput) || MIN_STAKE) + STAKE_STEP))))} disabled={phase !== 'ready' || Boolean(currentBet) || busy || balance <= MIN_STAKE || stake >= balance}>+</button>
             </div>
             <div className="quick-stakes" aria-label="Quick stake amounts">
-              {QUICK_STAKES.map((amount) => <button type="button" key={amount} className={Number(stakeInput) === amount ? 'quick-selected' : ''} onClick={() => setStakeInput(String(amount))} disabled={phase !== 'ready' || Boolean(currentBet)}>{amount}</button>)}
+              {QUICK_STAKES.map((amount) => <button type="button" key={amount} className={Number(stakeInput) === amount ? 'quick-selected' : ''} onClick={() => setStakeInput(String(amount))} disabled={phase !== 'ready' || Boolean(currentBet) || busy || amount > balance}>{amount}</button>)}
             </div>
 
-            {phase === 'ready' && <button type="button" className="action-button bet-button" onClick={() => void launchFlight()} disabled={!canPlaceBet}>{busy ? 'STARTING FLIGHT…' : stake > balance ? 'NOT ENOUGH CREDITS' : 'PLACE STAKE & TAKE OFF'} <span>↗</span></button>}
+            {phase === 'ready' && <button type="button" className="action-button bet-button" onClick={() => void launchFlight()} disabled={!canPlaceBet}>{busy ? 'STARTING FLIGHT…' : stake > balance || balance < MIN_STAKE ? 'NOT ENOUGH CREDITS' : stake < MIN_STAKE ? 'MINIMUM STAKE 100' : 'PLACE STAKE & TAKE OFF'} <span>↗</span></button>}
             {phase === 'flying' && currentBet && !currentBet.cashedOut && <button type="button" className="action-button cashout-button" onClick={() => void cashOut()} disabled={busy}>{busy ? 'CASHING OUT…' : <>CASH OUT <span>{formatCredits(currentBet.stake * multiplier)} credits</span></>}</button>}
             {phase === 'flying' && (!currentBet || currentBet.cashedOut) && <div className="flight-note">{currentBet?.cashedOut ? <><b>✓ CASHED OUT</b><small>{formatCredits(currentBet.payout)} credits returned</small></> : <>Plane is flying — you didn’t join this round.<small>Get ready for the next flight.</small></>}</div>}
             {phase === 'settling' && (busy ? <div className="flight-note"><b>SERVER VERIFYING</b><small>Waiting for the final round result.</small></div> : <button type="button" className="action-button cashout-button" onClick={() => void cashOut()}>RETRY CASH OUT <span>Checking server result</span></button>)}

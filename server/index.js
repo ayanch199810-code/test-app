@@ -242,6 +242,7 @@ app.get('/api/game/history', requireAuth, async (req, res) => res.json({ rounds:
 app.post('/api/game/start', requireAuth, async (req, res) => {
   const result = await startGameRound(req.user.id, req.body?.stake)
   if (result.error === 'invalid_stake') return res.status(400).json({ error: 'Stake must be a positive amount up to two decimal places.' })
+  if (result.error === 'minimum_stake') return res.status(400).json({ error: 'The minimum stake is 100 play credits.' })
   if (result.error === 'insufficient_credits') return res.status(409).json({ error: 'Not enough play credits.' })
   if (result.error === 'round_active') return res.status(409).json({ error: 'A flight is already in progress.' })
   if (result.error) return res.status(404).json({ error: 'Account not found.' })
