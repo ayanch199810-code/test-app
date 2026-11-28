@@ -306,13 +306,14 @@ export default function AviatorGame() {
     let cancelled = false
     let lastConfirmed = performance.now()
     let lastFrame = 0
+    let connectionHealthy = false
     let animationTarget = multiplierRef.current
     let animatedValue = multiplierRef.current
     let animationFrame = 0
     let activeController: AbortController | null = null
     const animate = (timestamp: number) => {
       if (cancelled || settledRoundRef.current === currentRound.id) return
-      if (lastFrame) animatedValue = advanceFlightMultiplier(animatedValue, animationTarget, timestamp - lastFrame)
+      if (lastFrame && connectionHealthy && timestamp - lastConfirmed < STATUS_STALE_MS) animatedValue = advanceFlightMultiplier(animatedValue, animationTarget, timestamp - lastFrame)
       lastFrame = timestamp
       const displayed = confirmedMultiplier(animatedValue)
       if (displayed !== multiplierRef.current) {
@@ -346,11 +347,12 @@ export default function AviatorGame() {
           const receivedAt = performance.now()
           animationTarget = Math.max(animationTarget, confirmedMultiplier(latest.multiplier))
           lastConfirmed = requestedAt
-          setFlightConnection(receivedAt - requestedAt >= STATUS_STALE_MS ? 'reconnecting' : 'live')
+          connectionHealthy = receivedAt - requestedAt < STATUS_STALE_MS
+          setFlightConnection(connectionHealthy ? 'live' : 'reconnecting')
           setServerError('')
         }
       } catch {
-        if (!cancelled) setFlightConnection('reconnecting')
+        if (!cancelled) { connectionHealthy = false; setFlightConnection('reconnecting') }
       } finally {
         window.clearTimeout(requestTimeout)
         if (activeController === controller) activeController = null
@@ -498,7 +500,7 @@ export default function AviatorGame() {
         <div className="game-grid">
           <section className={`flight-card ${phase === 'crashed' ? 'flight-crashed' : ''}`} aria-label="Crash game round">
             <div className="flight-card-top">
-              <div className="round-status"><span className={`status-dot ${phase}`} />{phase === 'ready' ? 'PLANE READY' : phase === 'flying' ? flightConnection === 'live' ? 'LAST CONFIRMED' : flightConnection === 'checking' ? 'CHECKING FLIGHT' : 'RECONNECTING' : phase === 'settling' ? 'CHECKING CASH-OUT' : 'FLIGHT ENDED'}</div>
+              <div className="round-status"><span className={`status-dot ${phase}`} />{phase === 'ready' ? 'PLANE READY' : phase === 'flying' ? flightConnection === 'live' ? 'LIVE ESTIMATE' : flightConnection === 'checking' ? 'CHECKING FLIGHT' : 'RECONNECTING' : phase === 'settling' ? 'CHECKING CASH-OUT' : 'FLIGHT ENDED'}</div>
               <div className="recent-mini">LAST <b>{history.slice(0, 3).map((round) => `${round.displayMultiplier.toFixed(2)}×`).join('   ')}</b></div>
             </div>
 
@@ -540,6 +542,7 @@ export default function AviatorGame() {
                 {phase === 'ready' ? <><small>YOUR PLANE IS READY</small><strong className="ready-display">✦</strong><span>Set your stake and launch when you’re ready</span></> : phase === 'settling' ? <><small>CASH-OUT REQUEST</small><strong>{multiplier.toFixed(2)}<i>×</i></strong><span>Checking with the server…</span></> : phase === 'cashed_out' ? <><small>CASHED OUT AT</small><strong>{multiplier.toFixed(2)}<i>×</i></strong><span>{formatCredits(currentBet?.payout ?? 0)} credits returned</span></> : phase === 'crashed' ? <><small>CRASHED AT</small><strong>{(crashPoint ?? multiplier).toFixed(2)}<i>×</i></strong><span>{formatCredits(currentBet?.stake ?? 0)} credits used</span></> : <strong>{multiplier.toFixed(2)}<i>×</i></strong>}
               </div>
               {phase === 'ready' && <div className="chart-hint">The flight starts only when you place a stake</div>}
+              {phase === 'flying' && <div className="chart-hint">Live estimate · Cash-out is confirmed by the server</div>}
               {(phase === 'crashed' || phase === 'cashed_out') && <div className="chart-hint">Review your result, then choose when to fly again</div>}
             </div>
 
@@ -563,7 +566,7 @@ export default function AviatorGame() {
             </div>
 
             {phase === 'ready' && <button type="button" className="action-button bet-button" onClick={() => void launchFlight()} disabled={!canPlaceBet}>{busy ? 'STARTING FLIGHT…' : stake > balance || balance < MIN_STAKE ? 'NOT ENOUGH CREDITS' : stake < MIN_STAKE ? 'MINIMUM STAKE 100' : 'PLACE STAKE & TAKE OFF'} <span>↗</span></button>}
-            {phase === 'flying' && currentBet && !currentBet.cashedOut && <button type="button" className="action-button cashout-button" onClick={() => void cashOut()} disabled={busy || flightConnection !== 'live'}>{busy ? 'CASHING OUT…' : flightConnection !== 'live' ? 'CHECKING FLIGHT…' : <>CASH OUT <span>{formatCredits(currentBet.stake * multiplier)} credits</span></>}</button>}
+            {phase === 'flying' && currentBet && !currentBet.cashedOut && <button type="button" className="action-button cashout-button" onClick={() => void cashOut()} disabled={busy || flightConnection !== 'live'}>{busy ? 'CASHING OUT…' : flightConnection !== 'live' ? 'CHECKING FLIGHT…' : <>CASH OUT <span>≈ {formatCredits(currentBet.stake * multiplier)} credits</span></>}</button>}
             {phase === 'flying' && (!currentBet || currentBet.cashedOut) && <div className="flight-note">{currentBet?.cashedOut ? <><b>✓ CASHED OUT</b><small>{formatCredits(currentBet.payout)} credits returned</small></> : <>Plane is flying — you didn’t join this round.<small>Get ready for the next flight.</small></>}</div>}
             {phase === 'settling' && (busy ? <div className="flight-note"><b>SERVER VERIFYING</b><small>Waiting for the final round result.</small></div> : <button type="button" className="action-button cashout-button" onClick={() => void cashOut()}>RETRY CASH OUT <span>Checking server result</span></button>)}
             {phase === 'crashed' && <><div className="result-box result-loss"><b>FLIGHT MISSED</b><span>{formatCredits(currentBet?.stake ?? 0)} credits used · crashed at {formatCredits(crashPoint ?? multiplier)}×</span></div><button type="button" className="action-button bet-button next-round-button" onClick={nextRound} disabled={currentRound?.status === 'flying'}>{currentRound?.status === 'flying' ? 'CONFIRMING RESULT…' : <>SET UP NEXT FLIGHT <span>↗</span></>}</button></>}

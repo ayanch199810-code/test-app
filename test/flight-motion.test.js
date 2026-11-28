@@ -2,30 +2,25 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { advanceFlightMultiplier } from '../src/flightMotion.ts'
 
-test('flight animation advances smoothly below confirmed values despite polling jitter', () => {
+test('flight animation advances continuously when confirmed samples remain unchanged', () => {
   let value = 1
-  let changes = 0
   for (let frame = 1; frame <= 180; frame++) {
-    const confirmedTime = Math.max(0, Math.floor((frame * 16) / 200) * 200)
-    const confirmed = Math.exp(confirmedTime / 8500)
-    const next = advanceFlightMultiplier(value, confirmed, 16)
-    assert.ok(next >= value, 'must never run backward')
-    assert.ok(next <= confirmed, 'must never exceed the last confirmed value')
-    if (next > value) changes++
+    const next = advanceFlightMultiplier(value, 1, 16)
+    assert.ok(next > value, 'must keep moving without waiting for another sample')
+    assert.ok(next <= 20, 'must respect the flight multiplier cap')
     value = next
   }
-  assert.ok(changes > 140, `expected continuous movement; got ${changes} moving frames`)
+  assert.ok(value > 1.4)
 })
 
-test('stale or delayed updates cannot push animation past confirmation', () => {
-  let value = 1
-  for (let frame = 0; frame < 1000; frame++) {
-    value = advanceFlightMultiplier(value, 1.5, 16)
-    assert.ok(value <= 1.5)
-  }
-  const before = value
+test('animation adjusts toward newer confirmed values without going backward or above the cap', () => {
+  const before = 1.1
   const delayedFrame = advanceFlightMultiplier(before, 2, 60_000)
   const ordinaryFrame = advanceFlightMultiplier(before, 2, 40)
   assert.equal(delayedFrame, ordinaryFrame)
-  assert.ok(delayedFrame >= before && delayedFrame <= 2)
+  assert.ok(delayedFrame > before && delayedFrame < 2)
+  assert.ok(advanceFlightMultiplier(before, 2, 16) > advanceFlightMultiplier(before, 1, 16))
+  assert.ok(advanceFlightMultiplier(before, 1, 16) > before)
+  assert.equal(advanceFlightMultiplier(19.999, 20, 40), 20)
+  assert.equal(advanceFlightMultiplier(20, 20, 40), 20)
 })

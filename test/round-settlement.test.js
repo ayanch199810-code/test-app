@@ -69,6 +69,30 @@ test('a confirmed 1.00 multiplier settles at the displayed value', async () => {
   assert.equal(cashout.balance, 1000)
 })
 
+test('a browser estimate ahead of the server cannot increase the payout', async () => {
+  const user = await store.createUser('estimate_test', 'password123', 'user', 1000)
+  const started = await store.startGameRound(user.id, 100)
+  const fixedStart = 1_000_000
+  await db.execute({ sql: 'UPDATE game_rounds SET crash_point=2, created_at=? WHERE id=?', args: [fixedStart, started.round.id] })
+  const originalNow = Date.now
+  try {
+    Date.now = () => fixedStart + 8500 * Math.log(1.25)
+    const result = await store.cashOutGameRound(user.id, started.round.id, 1.5)
+    assert.equal(result.round.status, 'cashed_out')
+    assert.ok(Math.abs(result.round.multiplier - 1.25) < 1e-10)
+    assert.ok(result.round.payout >= 124.99 && result.round.payout <= 125)
+  } finally { Date.now = originalNow }
+})
+
+test('cash-out at 1.63 pays the correct cent amount', async () => {
+  const user = await store.createUser('cent_test', 'password123', 'user', 1000)
+  const started = await store.startGameRound(user.id, 100)
+  await db.execute({ sql: 'UPDATE game_rounds SET crash_point=20, created_at=? WHERE id=?', args: [Date.now() - 6000, started.round.id] })
+  const result = await store.cashOutGameRound(user.id, started.round.id, 1.63)
+  assert.equal(result.round.multiplier, 1.63)
+  assert.equal(result.round.payout, 163)
+})
+
 test('polling concurrently with cash-out cannot overwrite the paid result', async () => {
   const user = await store.createUser('race_test', 'password123', 'user', 1000)
   const started = await store.startGameRound(user.id, 100)

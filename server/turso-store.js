@@ -379,7 +379,9 @@ export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
     const multiplier = Number.isFinite(requested) && requested >= 1 && requested <= Number(row.crash_point)
       ? Math.min(requested, serverMultiplier)
       : serverMultiplier
-    const payoutCents = Math.floor(Number(row.stake_cents) * multiplier)
+    const rawPayoutCents = Number(row.stake_cents) * multiplier
+    // Correct floating-point noise near an exact cent before flooring the payout.
+    const payoutCents = Math.floor(rawPayoutCents + 2 * Number.EPSILON * Math.max(1, Math.abs(rawPayoutCents)))
     const user = await transaction.execute({ sql: 'SELECT credits_cents FROM users WHERE id=?', args: [userId] })
     const balanceCents = Number(user.rows[0].credits_cents) + payoutCents
     await transaction.execute({ sql: 'UPDATE users SET credits_cents=? WHERE id=?', args: [balanceCents, userId] })
