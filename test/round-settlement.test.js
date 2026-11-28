@@ -76,11 +76,26 @@ test('a browser estimate ahead of the server cannot increase the payout', async 
   await db.execute({ sql: 'UPDATE game_rounds SET crash_point=2, created_at=? WHERE id=?', args: [fixedStart, started.round.id] })
   const originalNow = Date.now
   try {
-    Date.now = () => fixedStart + 9000 * Math.log(1.25)
+    Date.now = () => fixedStart + Math.ceil(9000 * Math.log(1.25))
     const result = await store.cashOutGameRound(user.id, started.round.id, 1.5)
     assert.equal(result.round.status, 'cashed_out')
-    assert.ok(Math.abs(result.round.multiplier - 1.25) < 1e-10)
-    assert.ok(result.round.payout >= 124.99 && result.round.payout <= 125)
+    assert.equal(result.round.multiplier, 1.25)
+    assert.equal(result.round.payout, 125)
+  } finally { Date.now = originalNow }
+})
+
+test('ahead-of-server requests use a two-decimal multiplier for display and payout', async () => {
+  const user = await store.createUser('precision_test', 'password123', 'user', 1000)
+  const started = await store.startGameRound(user.id, 100)
+  const fixedStart = 1_000_000
+  await db.execute({ sql: 'UPDATE game_rounds SET crash_point=2, created_at=? WHERE id=?', args: [fixedStart, started.round.id] })
+  const originalNow = Date.now
+  try {
+    Date.now = () => fixedStart + Math.ceil(9000 * Math.log(1.234))
+    const result = await store.cashOutGameRound(user.id, started.round.id, 1.5)
+    assert.equal(result.round.multiplier, 1.23)
+    assert.equal(result.round.payout, 123)
+    assert.equal(result.balance, 1023)
   } finally { Date.now = originalNow }
 })
 

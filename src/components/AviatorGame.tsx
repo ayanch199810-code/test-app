@@ -28,6 +28,7 @@ export default function AviatorGame() {
   const [adminOpen, setAdminOpen] = useState(false)
   const [signInNotice, setSignInNotice] = useState('')
   const [serverError, setServerError] = useState('')
+  const [cashOutNotice, setCashOutNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [stakeInput, setStakeInput] = useState(String(MIN_STAKE))
   const [multiplier, setMultiplier] = useState(1)
@@ -47,6 +48,7 @@ export default function AviatorGame() {
   const betRef = useRef<RoundBet | null>(null)
   const settledRoundRef = useRef<string | null>(null)
   const cashOutInFlightRef = useRef(false)
+  const requestedCashOutRef = useRef<number | null>(null)
   const accountMenuRef = useRef<HTMLDivElement | null>(null)
   const balance = user?.credits ?? 0
 
@@ -73,6 +75,9 @@ export default function AviatorGame() {
     }
     const entry: RoundHistory = { crashPoint: latest.crashPoint ?? landed, displayMultiplier: landed, status: won ? 'cashed_out' : 'crashed', payout, cashedOutAt: won ? landed : null }
     setHistory((previous) => [entry, ...previous].slice(0, 12))
+    const requested = requestedCashOutRef.current
+    setCashOutNotice(won && cashOutAttempted && requested !== null && landed < requested ? `Requested ${requested.toFixed(2)}×; the server confirmed ${landed.toFixed(2)}×.` : '')
+    requestedCashOutRef.current = null
     setServerError(!won && cashOutAttempted ? 'Cash-out was not confirmed before the flight crashed.' : '')
     setPhase(won ? 'cashed_out' : 'crashed')
   }
@@ -80,6 +85,8 @@ export default function AviatorGame() {
   const loadAccountData = async (account: Account) => {
     setAccountMenuOpen(false)
     setLedgerOpen(false)
+    setCashOutNotice('')
+    requestedCashOutRef.current = null
     setUser(account)
     setServerError('')
     try {
@@ -404,6 +411,8 @@ export default function AviatorGame() {
     setCurrentRound(null)
     crashPointRef.current = null
     settledRoundRef.current = null
+    requestedCashOutRef.current = null
+    setCashOutNotice('')
     setMultiplier(1)
     setElapsedSeconds(0)
     setServerError('')
@@ -417,6 +426,7 @@ export default function AviatorGame() {
     cashOutInFlightRef.current = true
     settledRoundRef.current = currentRound.id
     const pressedMultiplier = phase === 'flying' ? multiplier : multiplierRef.current
+    if (phase === 'flying') requestedCashOutRef.current = pressedMultiplier
     multiplierRef.current = pressedMultiplier
     elapsedRef.current = Math.max(0, Math.log(pressedMultiplier) * CURVE_TIME_MS / 1000)
     setMultiplier(pressedMultiplier)
@@ -424,6 +434,7 @@ export default function AviatorGame() {
     setBusy(true)
     setPhase('settling')
     setServerError('')
+    setCashOutNotice('')
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 15000)
     try {
@@ -496,6 +507,7 @@ export default function AviatorGame() {
           <div className="round-chip">ROUND <b>#{String(round).padStart(3, '0')}</b></div>
         </div>
         {serverError && <div className="game-server-error" role="alert">{serverError}</div>}
+        {cashOutNotice && <div className="admin-notice" role="status">{cashOutNotice}</div>}
 
         <div className="game-grid">
           <section className={`flight-card ${phase === 'crashed' ? 'flight-crashed' : ''}`} aria-label="Crash game round">
@@ -539,7 +551,7 @@ export default function AviatorGame() {
               </svg>
 
               <div className={`multiplier-display ${phase === 'crashed' ? 'multiplier-crashed' : ''} ${phase === 'flying' || phase === 'settling' ? 'multiplier-live' : ''} ${phase === 'cashed_out' ? 'multiplier-live' : ''}`} aria-live="polite">
-                {phase === 'ready' ? <><small>YOUR PLANE IS READY</small><strong className="ready-display">✦</strong><span>Set your stake and launch when you’re ready</span></> : phase === 'settling' ? <><small>CASH-OUT REQUEST</small><strong>{multiplier.toFixed(2)}<i>×</i></strong><span>Checking with the server…</span></> : phase === 'cashed_out' ? <><small>CASHED OUT AT</small><strong>{multiplier.toFixed(2)}<i>×</i></strong><span>{formatCredits(currentBet?.payout ?? 0)} credits returned</span></> : phase === 'crashed' ? <><small>CRASHED AT</small><strong>{(crashPoint ?? multiplier).toFixed(2)}<i>×</i></strong><span>{formatCredits(currentBet?.stake ?? 0)} credits used</span></> : <strong>{multiplier.toFixed(2)}<i>×</i></strong>}
+                {phase === 'ready' ? <><small>YOUR PLANE IS READY</small><strong className="ready-display">✦</strong><span>Set your stake and launch when you’re ready</span></> : phase === 'settling' ? <><small>CHECKING CASH-OUT</small><strong>{multiplier.toFixed(2)}<i>×</i></strong><span>Requested value · awaiting server confirmation</span></> : phase === 'cashed_out' ? <><small>CASHED OUT AT</small><strong>{multiplier.toFixed(2)}<i>×</i></strong><span>{formatCredits(currentBet?.payout ?? 0)} credits returned</span></> : phase === 'crashed' ? <><small>CRASHED AT</small><strong>{(crashPoint ?? multiplier).toFixed(2)}<i>×</i></strong><span>{formatCredits(currentBet?.stake ?? 0)} credits used</span></> : <strong>{multiplier.toFixed(2)}<i>×</i></strong>}
               </div>
               {phase === 'ready' && <div className="chart-hint">The flight starts only when you place a stake</div>}
               {phase === 'flying' && <div className="chart-hint">Live estimate · Cash-out is confirmed by the server</div>}

@@ -377,9 +377,10 @@ export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
       return { error: 'crashed', round: await getGameRound(userId, roundId) }
     }
     const requested = Number(requestedMultiplier)
-    const multiplier = Number.isFinite(requested) && requested >= 1 && requested <= Number(row.crash_point)
-      ? Math.min(requested, serverMultiplier)
-      : serverMultiplier
+    const requestedValue = Number.isFinite(requested) && requested >= 1 ? requested : serverMultiplier
+    // Settle at the requested value when possible, never above the current server multiplier.
+    // Both the stored value and payout use the same two-decimal multiplier shown to players.
+    const multiplier = Math.floor(Math.min(requestedValue, serverMultiplier) * 100) / 100
     const rawPayoutCents = Number(row.stake_cents) * multiplier
     // Correct floating-point noise near an exact cent before flooring the payout.
     const payoutCents = Math.floor(rawPayoutCents + 2 * Number.EPSILON * Math.max(1, Math.abs(rawPayoutCents)))
