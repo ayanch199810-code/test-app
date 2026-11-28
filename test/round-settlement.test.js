@@ -76,7 +76,7 @@ test('a browser estimate ahead of the server cannot increase the payout', async 
   await db.execute({ sql: 'UPDATE game_rounds SET crash_point=2, created_at=? WHERE id=?', args: [fixedStart, started.round.id] })
   const originalNow = Date.now
   try {
-    Date.now = () => fixedStart + 8500 * Math.log(1.25)
+    Date.now = () => fixedStart + 9000 * Math.log(1.25)
     const result = await store.cashOutGameRound(user.id, started.round.id, 1.5)
     assert.equal(result.round.status, 'cashed_out')
     assert.ok(Math.abs(result.round.multiplier - 1.25) < 1e-10)
@@ -114,7 +114,7 @@ test('cash-out is rejected at or after the server crash boundary', async () => {
   await db.execute({ sql: 'UPDATE game_rounds SET crash_point=2, created_at=? WHERE id=?', args: [fixedStart, started.round.id] })
   const originalNow = Date.now
   try {
-    Date.now = () => fixedStart + 8500 * Math.log(2)
+    Date.now = () => fixedStart + Math.ceil(9000 * Math.log(2))
     const result = await store.cashOutGameRound(user.id, started.round.id, 1.5)
     assert.equal(result.error, 'crashed')
     assert.equal(result.round.status, 'crashed')

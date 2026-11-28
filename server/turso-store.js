@@ -5,6 +5,7 @@ import { createClient } from '@libsql/client'
 const scrypt = promisify(scryptCallback)
 const SESSION_DAYS = 30
 const SESSION_IDLE_MS = 300_000
+const FLIGHT_CURVE_TIME_MS = 9000
 const STARTING_CREDITS_CENTS = 100_000
 const MAX_CREDITS_CENTS = 1_000_000_000
 
@@ -313,7 +314,7 @@ export async function startGameRound(userId, stake) {
     const checkedAt = now()
     let hasActiveRound = false
     for (const round of active.rows) {
-      if (Math.exp(Math.max(0, checkedAt - Number(round.created_at)) / 8500) >= Number(round.crash_point)) {
+      if (Math.exp(Math.max(0, checkedAt - Number(round.created_at)) / FLIGHT_CURVE_TIME_MS) >= Number(round.crash_point)) {
         await transaction.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND user_id=? AND status='flying'", args: [String(round.id), userId] })
       } else {
         hasActiveRound = true
@@ -344,7 +345,7 @@ export async function getGameRound(userId, roundId) {
   const row = found.rows[0]
   const user = await getUserById(userId)
   if (row.status === 'flying') {
-    const multiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
+    const multiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / FLIGHT_CURVE_TIME_MS)
     if (multiplier >= Number(row.crash_point)) {
       const update = await client.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND status='flying'", args: [roundId] })
       if (!update.rowsAffected) return getGameRound(userId, roundId)
@@ -368,7 +369,7 @@ export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
       const round = await getGameRound(userId, roundId)
       return round?.status === 'cashed_out' ? { round, balance: round.balance } : { error: 'round_ended', round }
     }
-    const serverMultiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
+    const serverMultiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / FLIGHT_CURVE_TIME_MS)
     if (serverMultiplier >= Number(row.crash_point)) {
       await transaction.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND user_id=? AND status='flying'", args: [roundId, userId] })
       await transaction.commit()

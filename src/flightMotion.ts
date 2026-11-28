@@ -1,5 +1,5 @@
 // This is an estimate for animation only; the server decides the round result.
-const CURVE_TIME_MS = 8500
+export const CURVE_TIME_MS = 9000
 const MAX_FRAME_MS = 40
 
 export function advanceFlightMultiplier(current: number, confirmed: number, frameMs: number): number {

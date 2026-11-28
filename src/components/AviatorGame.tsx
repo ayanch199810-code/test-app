@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AccountAccess, { type Account } from './AccountAccess'
 import AdminPanel from './AdminPanel'
-import { advanceFlightMultiplier } from '../flightMotion'
+import { advanceFlightMultiplier, CURVE_TIME_MS } from '../flightMotion'
 
 type Phase = 'ready' | 'flying' | 'settling' | 'cashed_out' | 'crashed'
 type RoundBet = { stake: number; cashedOut: boolean; payout: number }
@@ -57,7 +57,7 @@ export default function AviatorGame() {
     const payout = won ? latest.payout ?? 0 : 0
     settledRoundRef.current = latest.id
     multiplierRef.current = landed
-    elapsedRef.current = Math.max(0, Math.log(landed) * 8.5)
+    elapsedRef.current = Math.max(0, Math.log(landed) * CURVE_TIME_MS / 1000)
     setMultiplier(landed)
     setElapsedSeconds(elapsedRef.current)
     setCurrentRound(latest)
@@ -101,7 +101,7 @@ export default function AviatorGame() {
           const landedMultiplier = active.multiplier ?? 1
           setCrashPoint(null)
           multiplierRef.current = landedMultiplier
-          elapsedRef.current = Math.max(0, Math.log(landedMultiplier) * 8.5)
+          elapsedRef.current = Math.max(0, Math.log(landedMultiplier) * CURVE_TIME_MS / 1000)
           setMultiplier(landedMultiplier)
           setElapsedSeconds(elapsedRef.current)
           setCurrentBet({ stake: active.stake, cashedOut: true, payout: active.payout ?? 0 })
@@ -320,7 +320,7 @@ export default function AviatorGame() {
         multiplierRef.current = displayed
         setMultiplier(displayed)
       }
-      elapsedRef.current = Math.max(0, Math.log(animatedValue) * 8.5)
+      elapsedRef.current = Math.max(0, Math.log(animatedValue) * CURVE_TIME_MS / 1000)
       setElapsedSeconds(elapsedRef.current)
       animationFrame = window.requestAnimationFrame(animate)
     }
@@ -418,7 +418,7 @@ export default function AviatorGame() {
     settledRoundRef.current = currentRound.id
     const pressedMultiplier = phase === 'flying' ? multiplier : multiplierRef.current
     multiplierRef.current = pressedMultiplier
-    elapsedRef.current = Math.max(0, Math.log(pressedMultiplier) * 8.5)
+    elapsedRef.current = Math.max(0, Math.log(pressedMultiplier) * CURVE_TIME_MS / 1000)
     setMultiplier(pressedMultiplier)
     setElapsedSeconds(elapsedRef.current)
     setBusy(true)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { advanceFlightMultiplier } from '../src/flightMotion.ts'
+import { advanceFlightMultiplier, CURVE_TIME_MS } from '../src/flightMotion.ts'
 
 test('flight animation advances continuously when confirmed samples remain unchanged', () => {
   let value = 1
@@ -10,7 +10,7 @@ test('flight animation advances continuously when confirmed samples remain uncha
     assert.ok(next <= 20, 'must respect the flight multiplier cap')
     value = next
   }
-  assert.ok(value > 1.4)
+  assert.ok(Math.abs(value - Math.exp(180 * 16 / CURVE_TIME_MS)) < 1e-10)
 })
 
 test('animation adjusts toward newer confirmed values without going backward or above the cap', () => {
