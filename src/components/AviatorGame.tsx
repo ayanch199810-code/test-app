@@ -37,9 +37,12 @@ export default function AviatorGame() {
   const crashPointRef = useRef<number | null>(null)
   const betRef = useRef<RoundBet | null>(null)
   const settledRoundRef = useRef<string | null>(null)
+  const accountMenuRef = useRef<HTMLDivElement | null>(null)
   const balance = user?.credits ?? 0
 
   const loadAccountData = async (account: Account) => {
+    setAccountMenuOpen(false)
+    setLedgerOpen(false)
     setUser(account)
     setServerError('')
     try {
@@ -97,6 +100,22 @@ export default function AviatorGame() {
       .catch(() => setUser(null))
       .finally(() => setAuthLoading(false))
   }, [])
+
+  useEffect(() => {
+    if (!accountMenuOpen) return
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !accountMenuRef.current?.contains(event.target)) setAccountMenuOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [accountMenuOpen])
 
   useEffect(() => {
     if (!user?.id) return
@@ -192,6 +211,9 @@ export default function AviatorGame() {
   }, [user?.id])
 
   const logout = async () => {
+    setAccountMenuOpen(false)
+    setLedgerOpen(false)
+    setAdminOpen(false)
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
     setUser(null)
     setCurrentBet(null)
@@ -429,7 +451,7 @@ export default function AviatorGame() {
         <div className="aviator-account-actions">
           {user.role === 'admin' && <button className="admin-open-button" type="button" onClick={() => setAdminOpen(true)}>ADMIN</button>}
           <div className="credit-pill"><span className="credit-icon">◈</span> {formatCredits(balance)} <small>PLAY CREDITS</small></div>
-          <div className="account-menu-wrap"><button className="account-user-button" type="button" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>{user.username} <span>⌄</span></button>{accountMenuOpen && <div className="account-menu"><button type="button" onClick={async () => { setAccountMenuOpen(false); setLedgerOpen(true); try { const response=await fetch('/api/account/ledger'); const body=await response.json(); if (response.ok) setLedger(body.entries) } catch { setLedger([]) } }}>Credit ledger</button><button type="button" onClick={() => void logout()}>Sign out</button></div>}</div>
+          <div className="account-menu-wrap" ref={accountMenuRef}><button className="account-user-button" type="button" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>{user.username} <span>⌄</span></button>{accountMenuOpen && <div className="account-menu"><button type="button" onClick={async () => { setAccountMenuOpen(false); setLedgerOpen(true); try { const response=await fetch('/api/account/ledger'); const body=await response.json(); if (response.ok) setLedger(body.entries) } catch { setLedger([]) } }}>Credit ledger</button><button type="button" onClick={() => void logout()}>Sign out</button></div>}</div>
         </div>
       </header>
 
