@@ -245,7 +245,7 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
   .stake-input-wrap { position:absolute; left:10px; bottom:10px; width:112px; height:44px }
   .step-button { display:none }
   .stake-input-wrap { grid-template-columns:1fr }
-  .action-button { position:absolute; right:10px; bottom:10px; width:calc(100% - 142px); height:44px; min-height:44px; margin:0 }
+  .bet-card .action-button { position:absolute; right:10px; bottom:10px; width:calc(100% - 142px); height:44px; min-height:44px; margin:0 }
   .cashout-button { height:44px; min-height:44px }
   .flight-note,.bet-locked,.result-box { position:absolute; right:10px; bottom:10px; width:calc(100% - 142px); min-height:44px; max-height:44px; margin:0 }
   .next-round-button { position:absolute; right:10px; bottom:10px; width:calc(100% - 142px); height:44px; min-height:44px; margin:0 }
@@ -271,8 +271,12 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
   .aviator-page { padding-bottom:82px }
   .bet-card { height:64px; min-height:64px; max-height:64px }
   .stake-input-wrap { height:44px }
+  /* iOS Safari zooms focused fields smaller than 16px. */
+  .account-form input, .admin-panel input, .admin-panel select, .admin-panel textarea { font-size:16px }
 }
 @media (max-width:420px) {
+  .account-page { padding:16px; min-height:100dvh }
+  .account-card { padding:24px }
   .user-ledger-panel { max-height:82vh }
   .ledger-panel-row { grid-template-columns:minmax(95px,.8fr) minmax(92px,1fr); gap:8px }
   .ledger-panel-row time { grid-column:1 / -1; grid-row:2 }
@@ -317,7 +321,8 @@ th, td { border:1px solid #ddd; padding:5px; text-align:center }
 .admin-create-user input { min-height:38px; padding:0 10px; border:1px solid rgba(173,195,225,.14); border-radius:7px; background:#09111d; color:#edf4fc; font:inherit; font-size:11px }
 .admin-create-user button { height:38px; padding:0 12px; border:0; border-radius:7px; background:linear-gradient(135deg,#83f2bd,#4bd49f); color:#06231a; font-size:8px; font-weight:900; letter-spacing:.5px; cursor:pointer }
 @media (max-width:760px) {
-  .admin-create-user { grid-template-columns:1fr 1fr }
+  .admin-create-user { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .admin-create-user input { min-width:0; width:100% }
   .admin-create-user > div { grid-column:1 / -1 }
   .admin-create-user button { grid-column:1 / -1 }
 }
