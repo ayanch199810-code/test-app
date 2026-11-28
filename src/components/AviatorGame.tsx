@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AccountAccess, { type Account } from './AccountAccess'
 import AdminPanel from './AdminPanel'
+import { advanceFlightMultiplier } from '../flightMotion'
 
 type Phase = 'ready' | 'flying' | 'settling' | 'cashed_out' | 'crashed'
 type RoundBet = { stake: number; cashedOut: boolean; payout: number }
@@ -304,21 +305,15 @@ export default function AviatorGame() {
     let checking = false
     let cancelled = false
     let lastConfirmed = performance.now()
-    let lastResponse = 0
-    let animationDuration = 100
-    let animationElapsed = 0
     let lastFrame = 0
-    let animationFrom = multiplierRef.current
     let animationTarget = multiplierRef.current
     let animatedValue = multiplierRef.current
     let animationFrame = 0
     let activeController: AbortController | null = null
     const animate = (timestamp: number) => {
       if (cancelled || settledRoundRef.current === currentRound.id) return
-      if (lastFrame) animationElapsed += Math.min(40, Math.max(0, timestamp - lastFrame))
+      if (lastFrame) animatedValue = advanceFlightMultiplier(animatedValue, animationTarget, timestamp - lastFrame)
       lastFrame = timestamp
-      const progress = Math.min(1, animationElapsed / animationDuration)
-      animatedValue = animationFrom + (animationTarget - animationFrom) * progress
       const displayed = confirmedMultiplier(animatedValue)
       if (displayed !== multiplierRef.current) {
         multiplierRef.current = displayed
@@ -349,11 +344,7 @@ export default function AviatorGame() {
         if (latest.status !== 'flying') applyServerResult(latest)
         else if (typeof latest.multiplier === 'number' && Number.isFinite(latest.multiplier) && latest.multiplier >= 1) {
           const receivedAt = performance.now()
-          animationFrom = animatedValue
           animationTarget = Math.max(animationTarget, confirmedMultiplier(latest.multiplier))
-          animationDuration = lastResponse ? Math.max(80, Math.min(400, receivedAt - lastResponse)) : 100
-          animationElapsed = 0
-          lastResponse = receivedAt
           lastConfirmed = requestedAt
           setFlightConnection(receivedAt - requestedAt >= STATUS_STALE_MS ? 'reconnecting' : 'live')
           setServerError('')
