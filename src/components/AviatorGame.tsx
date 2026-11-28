@@ -8,7 +8,7 @@ type GameRound = { id: string; stake: number; startedAt: number; crashPoint?: nu
 type RoundHistory = { crashPoint: number; displayMultiplier: number; status: 'cashed_out' | 'crashed'; payout: number; cashedOutAt: number | null }
 
 const MIN_STAKE = 100
-const STAKE_STEP = 10
+const STAKE_STEP = 100
 const QUICK_STAKES = [100, 250, 500, 1000]
 
 function formatCredits(value: number) {
