@@ -37,3 +37,54 @@ test('new rounds settle expired flights but do not replace live flights', async 
   assert.equal((await store.startGameRound(user.id, 10000)).error, 'insufficient_credits')
   assert.equal((await store.getGameRound(user.id, second.round.id)).status, 'crashed')
 })
+
+test('cash-out is idempotent and later crash checks cannot reverse a win', async () => {
+  const user = await store.createUser('cashout_test', 'password123', 'user', 1000)
+  const started = await store.startGameRound(user.id, 50)
+  await db.execute({ sql: 'UPDATE game_rounds SET crash_point=20, created_at=? WHERE id=?', args: [Date.now() - 6000, started.round.id] })
+  const first = await store.cashOutGameRound(user.id, started.round.id, 1.5)
+  assert.equal(first.round.status, 'cashed_out')
+  assert.equal(first.round.multiplier, 1.5)
+  assert.equal(first.round.payout, 75)
+  assert.equal(first.balance, 1025)
+
+  // Even well beyond the crash point, the already-paid result stays a win.
+  await db.execute({ sql: 'UPDATE game_rounds SET created_at=? WHERE id=?', args: [Date.now() - 100_000, started.round.id] })
+  const retry = await store.cashOutGameRound(user.id, started.round.id, 1.5)
+  assert.equal(retry.round.status, 'cashed_out')
+  assert.equal(retry.round.payout, 75)
+  assert.equal(retry.balance, 1025)
+  assert.equal((await store.getGameRound(user.id, started.round.id)).status, 'cashed_out')
+  assert.equal((await store.getUserLedger(user.id)).filter((entry) => entry.reason === 'Cashout').length, 1)
+})
+
+test('polling concurrently with cash-out cannot overwrite the paid result', async () => {
+  const user = await store.createUser('race_test', 'password123', 'user', 1000)
+  const started = await store.startGameRound(user.id, 50)
+  await db.execute({ sql: 'UPDATE game_rounds SET crash_point=20, created_at=? WHERE id=?', args: [Date.now() - 6000, started.round.id] })
+  const [cashout, ...polls] = await Promise.all([
+    store.cashOutGameRound(user.id, started.round.id, 1.5),
+    ...Array.from({ length: 5 }, () => store.getGameRound(user.id, started.round.id)),
+  ])
+  assert.equal(cashout.round.status, 'cashed_out')
+  assert.ok(polls.every((round) => round.status === 'flying' || round.status === 'cashed_out'))
+  assert.equal((await store.getGameRound(user.id, started.round.id)).status, 'cashed_out')
+  assert.equal((await store.getUserLedger(user.id)).filter((entry) => entry.reason === 'Cashout').length, 1)
+})
+
+test('cash-out is rejected at or after the server crash boundary', async () => {
+  const user = await store.createUser('boundary_test', 'password123', 'user', 1000)
+  const started = await store.startGameRound(user.id, 50)
+  const fixedStart = 1_000_000
+  await db.execute({ sql: 'UPDATE game_rounds SET crash_point=2, created_at=? WHERE id=?', args: [fixedStart, started.round.id] })
+  const originalNow = Date.now
+  try {
+    Date.now = () => fixedStart + 8500 * Math.log(2)
+    const result = await store.cashOutGameRound(user.id, started.round.id, 1.5)
+    assert.equal(result.error, 'crashed')
+    assert.equal(result.round.status, 'crashed')
+    assert.equal(result.round.crashPoint, 2)
+    assert.equal(result.round.balance, 950)
+    assert.equal((await store.cashOutGameRound(user.id, started.round.id, 1.5)).round.status, 'crashed')
+  } finally { Date.now = originalNow }
+})

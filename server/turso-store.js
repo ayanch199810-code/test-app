@@ -355,23 +355,29 @@ export async function getGameRound(userId, roundId) {
 }
 
 export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
-  const found = await client.execute({ sql: 'SELECT * FROM game_rounds WHERE id=? AND user_id=?', args: [roundId, userId] })
-  if (!found.rows.length) return { error: 'not_found' }
-  const row = found.rows[0]
-  if (row.status !== 'flying') return { error: 'round_ended', round: await getGameRound(userId, roundId) }
-  const serverMultiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
-  const requested = Number(requestedMultiplier)
-  const multiplier = Number.isFinite(requested) && requested >= 1.01 && requested <= Number(row.crash_point)
-    ? Math.min(requested, serverMultiplier)
-    : serverMultiplier
-  if (serverMultiplier >= Number(row.crash_point)) {
-    await client.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND status='flying'", args: [roundId] })
-    return { error: 'crashed', round: await getGameRound(userId, roundId) }
-  }
   const transaction = await client.transaction('write')
+  let closed = false
   try {
-    const current = await transaction.execute({ sql: "SELECT * FROM game_rounds WHERE id=? AND user_id=? AND status='flying'", args: [roundId, userId] })
-    if (!current.rows.length) { await transaction.rollback(); return { error: 'round_ended', round: await getGameRound(userId, roundId) } }
+    const current = await transaction.execute({ sql: 'SELECT * FROM game_rounds WHERE id=? AND user_id=?', args: [roundId, userId] })
+    if (!current.rows.length) { await transaction.rollback(); closed = true; return { error: 'not_found' } }
+    const row = current.rows[0]
+    if (row.status !== 'flying') {
+      await transaction.rollback()
+      closed = true
+      const round = await getGameRound(userId, roundId)
+      return round?.status === 'cashed_out' ? { round, balance: round.balance } : { error: 'round_ended', round }
+    }
+    const serverMultiplier = Math.exp(Math.max(0, now() - Number(row.created_at)) / 8500)
+    if (serverMultiplier >= Number(row.crash_point)) {
+      await transaction.execute({ sql: "UPDATE game_rounds SET status='crashed' WHERE id=? AND user_id=? AND status='flying'", args: [roundId, userId] })
+      await transaction.commit()
+      closed = true
+      return { error: 'crashed', round: await getGameRound(userId, roundId) }
+    }
+    const requested = Number(requestedMultiplier)
+    const multiplier = Number.isFinite(requested) && requested >= 1.01 && requested <= Number(row.crash_point)
+      ? Math.min(requested, serverMultiplier)
+      : serverMultiplier
     const payoutCents = Math.floor(Number(row.stake_cents) * multiplier)
     const user = await transaction.execute({ sql: 'SELECT credits_cents FROM users WHERE id=?', args: [userId] })
     const balanceCents = Number(user.rows[0].credits_cents) + payoutCents
@@ -380,8 +386,9 @@ export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
     const roundNumber = row.round_number === null ? null : Number(row.round_number)
     await transaction.execute({ sql: 'INSERT INTO credit_ledger (user_id,actor_user_id,amount_cents,balance_after_cents,reason,created_at,round_number) VALUES (?,?,?,?,?,?,?)', args: [userId, userId, payoutCents, balanceCents, roundNumber ? `Round cashout · Round #${roundNumber}` : 'Round cashout', now(), roundNumber] })
     await transaction.commit()
-    return { round: { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: 'cashed_out', multiplier, payout: payoutCents / 100 }, balance: balanceCents / 100 }
-  } catch (error) { await transaction.rollback(); throw error }
+    closed = true
+    return { round: { id: roundId, stake: Number(row.stake_cents) / 100, startedAt: Number(row.created_at), status: 'cashed_out', crashPoint: Number(row.crash_point), multiplier, payout: payoutCents / 100 }, balance: balanceCents / 100 }
+  } catch (error) { if (!closed) await transaction.rollback(); throw error }
 }
 
 export async function getAuditMetrics() {
