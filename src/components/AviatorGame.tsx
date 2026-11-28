@@ -304,7 +304,31 @@ export default function AviatorGame() {
     let checking = false
     let cancelled = false
     let lastConfirmed = performance.now()
+    let lastResponse = 0
+    let animationDuration = 100
+    let animationElapsed = 0
+    let lastFrame = 0
+    let animationFrom = multiplierRef.current
+    let animationTarget = multiplierRef.current
+    let animatedValue = multiplierRef.current
+    let animationFrame = 0
     let activeController: AbortController | null = null
+    const animate = (timestamp: number) => {
+      if (cancelled || settledRoundRef.current === currentRound.id) return
+      if (lastFrame) animationElapsed += Math.min(40, Math.max(0, timestamp - lastFrame))
+      lastFrame = timestamp
+      const progress = Math.min(1, animationElapsed / animationDuration)
+      animatedValue = animationFrom + (animationTarget - animationFrom) * progress
+      const displayed = confirmedMultiplier(animatedValue)
+      if (displayed !== multiplierRef.current) {
+        multiplierRef.current = displayed
+        setMultiplier(displayed)
+      }
+      elapsedRef.current = Math.max(0, Math.log(animatedValue) * 8.5)
+      setElapsedSeconds(elapsedRef.current)
+      animationFrame = window.requestAnimationFrame(animate)
+    }
+    animationFrame = window.requestAnimationFrame(animate)
     const timer = window.setInterval(() => {
       if (performance.now() - lastConfirmed >= STATUS_STALE_MS) setFlightConnection('reconnecting')
     }, 250)
@@ -324,13 +348,14 @@ export default function AviatorGame() {
         const latest = body.round as GameRound
         if (latest.status !== 'flying') applyServerResult(latest)
         else if (typeof latest.multiplier === 'number' && Number.isFinite(latest.multiplier) && latest.multiplier >= 1) {
-          const value = Math.max(multiplierRef.current, confirmedMultiplier(latest.multiplier))
-          multiplierRef.current = value
-          elapsedRef.current = Math.max(0, Math.log(value) * 8.5)
-          setMultiplier(value)
-          setElapsedSeconds(elapsedRef.current)
+          const receivedAt = performance.now()
+          animationFrom = animatedValue
+          animationTarget = Math.max(animationTarget, confirmedMultiplier(latest.multiplier))
+          animationDuration = lastResponse ? Math.max(80, Math.min(400, receivedAt - lastResponse)) : 100
+          animationElapsed = 0
+          lastResponse = receivedAt
           lastConfirmed = requestedAt
-          setFlightConnection(performance.now() - requestedAt >= STATUS_STALE_MS ? 'reconnecting' : 'live')
+          setFlightConnection(receivedAt - requestedAt >= STATUS_STALE_MS ? 'reconnecting' : 'live')
           setServerError('')
         }
       } catch {
@@ -347,6 +372,7 @@ export default function AviatorGame() {
     return () => {
       cancelled = true
       activeController?.abort()
+      window.cancelAnimationFrame(animationFrame)
       window.clearInterval(timer)
       window.clearInterval(statusTimer)
     }
@@ -397,7 +423,7 @@ export default function AviatorGame() {
     if ((phase !== 'flying' && phase !== 'settling') || (phase === 'flying' && flightConnection !== 'live') || !bet || bet.cashedOut || !currentRound || busy || cashOutInFlightRef.current) return
     cashOutInFlightRef.current = true
     settledRoundRef.current = currentRound.id
-    const pressedMultiplier = multiplierRef.current
+    const pressedMultiplier = phase === 'flying' ? multiplier : multiplierRef.current
     multiplierRef.current = pressedMultiplier
     elapsedRef.current = Math.max(0, Math.log(pressedMultiplier) * 8.5)
     setMultiplier(pressedMultiplier)
