@@ -4,6 +4,7 @@ import { createClient } from '@libsql/client'
 
 const scrypt = promisify(scryptCallback)
 const SESSION_DAYS = 30
+const SESSION_IDLE_MS = 300_000
 const STARTING_CREDITS_CENTS = 100_000
 const MAX_CREDITS_CENTS = 1_000_000_000
 
@@ -29,7 +30,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  last_activity_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS credit_ledger (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,6 +68,13 @@ const ensureLedgerRoundNumber = await client.execute("PRAGMA table_info(credit_l
 if (!ensureLedgerRoundNumber.rows.some((column) => column.name === 'round_number')) await client.execute('ALTER TABLE credit_ledger ADD COLUMN round_number INTEGER')
 const ensureRoundNumber = await client.execute("PRAGMA table_info(game_rounds)")
 if (!ensureRoundNumber.rows.some((column) => column.name === 'round_number')) await client.execute('ALTER TABLE game_rounds ADD COLUMN round_number INTEGER')
+const sessionColumns = await client.execute('PRAGMA table_info(sessions)')
+if (!sessionColumns.rows.some((column) => column.name === 'last_activity_at')) {
+  try { await client.execute('ALTER TABLE sessions ADD COLUMN last_activity_at INTEGER') }
+  catch (error) { if (!String(error.message).includes('duplicate column name')) throw error }
+}
+// Existing sessions receive one five-minute grace period when the feature is deployed.
+await client.execute({ sql: 'UPDATE sessions SET last_activity_at=? WHERE last_activity_at IS NULL', args: [Date.now()] })
 
 
 const now = () => Date.now()
@@ -176,7 +185,8 @@ export async function changeAdminManagedPassword(actorId, targetId, currentPassw
   const encoded = await passwordHash(newPassword)
   const transaction = await client.transaction('write')
   try {
-    const actor = await transaction.execute({ sql: "SELECT users.id FROM users JOIN sessions ON sessions.user_id=users.id WHERE users.id=? AND users.role='admin' AND users.is_active=1 AND (? IS NULL OR users.password_hash=?) AND sessions.token_hash=? AND sessions.expires_at>?", args: [actorId, oldHash, oldHash, digest(sessionToken), now()] })
+    const timestamp = now()
+    const actor = await transaction.execute({ sql: "SELECT users.id FROM users JOIN sessions ON sessions.user_id=users.id WHERE users.id=? AND users.role='admin' AND users.is_active=1 AND (? IS NULL OR users.password_hash=?) AND sessions.token_hash=? AND sessions.expires_at>? AND sessions.last_activity_at>?", args: [actorId, oldHash, oldHash, digest(sessionToken), timestamp, timestamp - SESSION_IDLE_MS] })
     if (!actor.rows.length) { await transaction.rollback(); return { error: 'reauthenticate' } }
     const target = await transaction.execute({ sql: 'SELECT id, role FROM users WHERE id=?', args: [targetId] })
     if (!target.rows.length) { await transaction.rollback(); return { error: 'not_found' } }
@@ -192,19 +202,31 @@ export async function changeAdminManagedPassword(actorId, targetId, currentPassw
 export async function createSession(userId) {
   const token = randomBytes(32).toString('base64url')
   const timestamp = now()
-  await client.execute({ sql: 'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)', args: [digest(token), userId, timestamp + SESSION_DAYS * 86400000, timestamp] })
+  await client.execute({ sql: 'INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?)', args: [digest(token), userId, timestamp + SESSION_DAYS * 86400000, timestamp, timestamp] })
   return { token, expiresAt: timestamp + SESSION_DAYS * 86400000 }
 }
 
-export async function getUserForSession(token) {
+export async function getSessionInfo(token) {
   if (!token || token.length > 128) return null
-  const result = await client.execute({ sql: 'SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?', args: [digest(token), now()] })
+  const timestamp = now()
+  const result = await client.execute({ sql: 'SELECT users.*, sessions.expires_at AS session_expires_at, sessions.last_activity_at AS session_activity_at FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND sessions.last_activity_at > ?', args: [digest(token), timestamp, timestamp - SESSION_IDLE_MS] })
   const row = result.rows[0]
   if (!row || !row.is_active) {
-    await client.execute({ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [digest(token)] })
+    await client.execute({ sql: 'DELETE FROM sessions WHERE token_hash = ? AND (expires_at <= ? OR last_activity_at <= ? OR user_id IN (SELECT id FROM users WHERE is_active=0))', args: [digest(token), timestamp, timestamp - SESSION_IDLE_MS] })
     return null
   }
-  return publicUser(row)
+  return { user: publicUser(row), idleExpiresAt: Math.min(Number(row.session_expires_at), Number(row.session_activity_at) + SESSION_IDLE_MS) }
+}
+
+export async function getUserForSession(token) {
+  return (await getSessionInfo(token))?.user ?? null
+}
+
+export async function recordSessionActivity(token) {
+  if (!token || token.length > 128) return null
+  const timestamp = now()
+  const updated = await client.execute({ sql: 'UPDATE sessions SET last_activity_at = MAX(last_activity_at, ?) WHERE token_hash = ? AND expires_at > ? AND last_activity_at > ? AND user_id IN (SELECT id FROM users WHERE is_active=1)', args: [timestamp, digest(token), timestamp, timestamp - SESSION_IDLE_MS] })
+  return updated.rowsAffected ? getSessionInfo(token) : null
 }
 
 export async function deleteSession(token) {

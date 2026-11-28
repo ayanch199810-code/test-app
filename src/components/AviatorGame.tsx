@@ -98,6 +98,99 @@ export default function AviatorGame() {
       .finally(() => setAuthLoading(false))
   }, [])
 
+  useEffect(() => {
+    if (!user?.id) return
+
+    let cancelled = false
+    let checkTimer = 0
+    let activityTimer = 0
+    let lastSent = 0
+    let lastInteraction = 0
+    let activityInFlight = false
+    let remainingDeadline = 0
+
+    const signOutExpired = () => {
+      if (cancelled) return
+      setAdminOpen(false)
+      setAccountMenuOpen(false)
+      setLedgerOpen(false)
+      setCurrentBet(null)
+      setCurrentRound(null)
+      betRef.current = null
+      settledRoundRef.current = null
+      setPhase('ready')
+      setServerError('')
+      setSignInNotice('Your session expired. Please sign in again.')
+      setUser(null)
+    }
+
+    const scheduleCheck = (remaining: number) => {
+      if (cancelled) return
+      remainingDeadline = Date.now() + remaining
+      window.clearTimeout(checkTimer)
+      checkTimer = window.setTimeout(() => void checkSession(), Math.max(100, remaining))
+    }
+
+    const checkSession = async () => {
+      try {
+        const response = await fetch('/api/auth/me', { cache: 'no-store' })
+        if (cancelled) return
+        if (response.status === 401) { signOutExpired(); return }
+        if (!response.ok) throw new Error('Session check failed')
+        const body = await response.json()
+        if (!cancelled) scheduleCheck(Number(body.idleRemainingMs) || 0)
+      } catch {
+        if (!cancelled) checkTimer = window.setTimeout(() => void checkSession(), 5000)
+      }
+    }
+
+    const sendActivity = async () => {
+      if (cancelled || activityInFlight) return
+      activityInFlight = true
+      const sentInteraction = lastInteraction
+      lastSent = Date.now()
+      try {
+        const response = await fetch('/api/auth/activity', { method: 'POST' })
+        if (cancelled) return
+        if (response.status === 401) { signOutExpired(); return }
+        if (!response.ok) throw new Error('Activity update failed')
+        const body = await response.json()
+        if (!cancelled) scheduleCheck(Number(body.idleRemainingMs) || 0)
+      } catch {
+        if (!cancelled && Date.now() - lastInteraction < 300_000) activityTimer = window.setTimeout(() => void sendActivity(), 5000)
+      } finally {
+        activityInFlight = false
+        if (!cancelled && lastInteraction > sentInteraction) {
+          window.clearTimeout(activityTimer)
+          activityTimer = window.setTimeout(() => void sendActivity(), 1000)
+        }
+      }
+    }
+
+    const onActivity = (event: Event) => {
+      if (!event.isTrusted) return
+      lastInteraction = Date.now()
+      window.clearTimeout(activityTimer)
+      if (!activityInFlight && (lastInteraction - lastSent >= 15_000 || remainingDeadline - lastInteraction < 15_000)) {
+        void sendActivity()
+      } else {
+        activityTimer = window.setTimeout(() => void sendActivity(), 1000)
+      }
+    }
+    const onVisible = () => { if (document.visibilityState === 'visible') void checkSession() }
+    const events = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart']
+    for (const event of events) window.addEventListener(event, onActivity, { passive: true })
+    document.addEventListener('visibilitychange', onVisible)
+    void checkSession()
+    return () => {
+      cancelled = true
+      window.clearTimeout(checkTimer)
+      window.clearTimeout(activityTimer)
+      for (const event of events) window.removeEventListener(event, onActivity)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [user?.id])
+
   const logout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
     setUser(null)

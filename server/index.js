@@ -25,10 +25,11 @@ const {
   getAuditMetrics,
   getGameHistory,
   getGameRound,
-  getUserForSession,
+  getSessionInfo,
   getUserLedger,
   listUsers,
   refillUserCredits,
+  recordSessionActivity,
   setUserActive,
   startGameRound,
 } = await import('./turso-store.js')
@@ -93,9 +94,10 @@ function limitAttempts(req, res, next) {
 
 function requireAuth(req, res, next) {
   const token = cookieToken(req)
-  Promise.resolve(getUserForSession(token)).then((user) => {
-    if (!user) return res.status(401).json({ error: 'Sign in required' })
-    req.user = user
+  Promise.resolve(getSessionInfo(token)).then((session) => {
+    if (!session) return res.status(401).json({ error: 'Sign in required' })
+    req.user = session.user
+    req.idleExpiresAt = session.idleExpiresAt
     req.sessionToken = token
     next()
   }).catch((error) => {
@@ -133,7 +135,14 @@ app.post('/api/auth/logout', requireAuth, async (req, res) => {
   res.json({ ok: true })
 })
 
-app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: req.user }))
+app.get('/api/auth/me', requireAuth, (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ user: req.user, idleRemainingMs: Math.max(0, req.idleExpiresAt - Date.now()) }) })
+
+app.post('/api/auth/activity', requireAuth, async (req, res) => {
+  const session = await recordSessionActivity(req.sessionToken)
+  if (!session) return res.status(401).json({ error: 'Sign in required' })
+  res.setHeader('Cache-Control', 'no-store')
+  res.json({ idleRemainingMs: Math.max(0, session.idleExpiresAt - Date.now()) })
+})
 
 app.patch('/api/admin/password', requireAuth, requireAdmin, limitAttempts, async (req, res) => {
   const result = await changeAdminManagedPassword(req.user.id, req.user.id, req.body?.currentPassword, req.body?.newPassword, req.sessionToken)
