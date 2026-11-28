@@ -112,6 +112,7 @@ function requireAdmin(req, res, next) {
 }
 
 app.use('/api', (req, res, next) => mutationMethods.has(req.method) ? sameOrigin(req, res, next) : next())
+app.use('/api/game', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next() })
 
 app.post('/api/auth/login', limitAttempts, async (req, res) => {
   const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''

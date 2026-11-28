@@ -41,7 +41,7 @@ export default function AviatorGame() {
   const accountMenuRef = useRef<HTMLDivElement | null>(null)
   const balance = user?.credits ?? 0
 
-  const applyServerResult = (latest: GameRound, balanceAfter?: number, replaceLocalCrash = false) => {
+  const applyServerResult = (latest: GameRound, balanceAfter?: number) => {
     if (latest.status === 'flying') return
     const won = latest.status === 'cashed_out'
     const landed = won ? latest.multiplier ?? 1 : latest.crashPoint ?? latest.multiplier ?? multiplierRef.current
@@ -63,7 +63,7 @@ export default function AviatorGame() {
       setCrashPoint(landed)
     }
     const entry: RoundHistory = { crashPoint: latest.crashPoint ?? landed, displayMultiplier: landed, status: won ? 'cashed_out' : 'crashed', payout, cashedOutAt: won ? landed : null }
-    setHistory((previous) => [entry, ...(replaceLocalCrash ? previous.slice(1) : previous)].slice(0, 12))
+    setHistory((previous) => [entry, ...previous].slice(0, 12))
     setServerError('')
     setPhase(won ? 'cashed_out' : 'crashed')
   }
@@ -295,18 +295,8 @@ export default function AviatorGame() {
     let cancelled = false
     const timer = window.setInterval(() => {
       const elapsed = Math.max(0, (Date.now() - currentRound.startedAt) / 1000)
-      const nextMultiplier = Math.exp(elapsed / 8.5)
+      const nextMultiplier = Math.min(20, Math.exp(elapsed / 8.5))
       elapsedRef.current = elapsed
-      const localCrashPoint = crashPointRef.current ?? currentRound.crashPoint
-      if (localCrashPoint && nextMultiplier >= localCrashPoint && !busy && settledRoundRef.current !== currentRound.id) {
-        multiplierRef.current = localCrashPoint
-        setMultiplier(localCrashPoint)
-        setElapsedSeconds(Math.max(0, Math.log(localCrashPoint) * 8.5))
-        setCrashPoint(localCrashPoint)
-        setPhase('crashed')
-        setHistory((previous) => { const entry: RoundHistory = { crashPoint: localCrashPoint, displayMultiplier: localCrashPoint, status: 'crashed', payout: 0, cashedOutAt: null }; return [entry, ...previous].slice(0, 12) })
-        return
-      }
       multiplierRef.current = nextMultiplier
       setMultiplier(nextMultiplier)
       setElapsedSeconds(elapsed)
@@ -335,37 +325,6 @@ export default function AviatorGame() {
       window.clearInterval(statusTimer)
     }
   }, [phase, currentRound, busy])
-
-  useEffect(() => {
-    if (phase !== 'crashed' || !currentRound || currentRound.status !== 'flying') return
-
-    let cancelled = false
-    let checking = false
-    const confirmCrash = async () => {
-      if (checking) return
-      checking = true
-      try {
-        const response = await fetch(`/api/game/${currentRound.id}`, { cache: 'no-store' })
-        const body = await response.json()
-        if (cancelled) return
-        if (!response.ok) throw new Error(body.error || 'Could not confirm the flight result.')
-        const latest = body.round as GameRound
-        if (latest.status === 'crashed') {
-          setCurrentRound(latest)
-          setServerError('')
-        } else if (latest.status === 'cashed_out') {
-          applyServerResult(latest, undefined, true)
-        }
-      } catch (error) {
-        if (!cancelled) setServerError(error instanceof Error ? error.message : 'Could not confirm the flight result.')
-      } finally {
-        checking = false
-      }
-    }
-    void confirmCrash()
-    const timer = window.setInterval(() => void confirmCrash(), 500)
-    return () => { cancelled = true; window.clearInterval(timer) }
-  }, [phase, currentRound])
 
   useEffect(() => {
     if (phase !== 'settling' || busy || !currentRound) return
@@ -582,7 +541,7 @@ export default function AviatorGame() {
         <section className="how-to-card" id="how-to-play">
           <div className="how-icon">✦</div>
           <div><h2>How to play</h2><p>Choose a pretend-credit stake before takeoff. The multiplier climbs during flight. Cash out before the plane disappears to receive your stake multiplied by the current value. If it crashes first, that round’s pretend stake is lost.</p></div>
-          <div className="fairness-note"><b>JUST FOR FUN</b><span>Outcomes are generated locally in your browser. This is not a real-money game.</span></div>
+          <div className="fairness-note"><b>JUST FOR FUN</b><span>Outcomes are generated on the server. This is not a real-money game.</span></div>
         </section>
 
         <footer className="aviator-footer">SKYHIGH ARCADE <span>·</span> PLAY RESPONSIBLY, EVEN WITH PRETEND CREDITS</footer>
