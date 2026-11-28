@@ -58,6 +58,17 @@ test('cash-out is idempotent and later crash checks cannot reverse a win', async
   assert.equal((await store.getUserLedger(user.id)).filter((entry) => entry.reason === 'Cashout').length, 1)
 })
 
+test('a confirmed 1.00 multiplier settles at the displayed value', async () => {
+  const user = await store.createUser('early_cashout', 'password123', 'user', 1000)
+  const started = await store.startGameRound(user.id, 100)
+  await db.execute({ sql: 'UPDATE game_rounds SET crash_point=20, created_at=? WHERE id=?', args: [Date.now() - 1000, started.round.id] })
+  const cashout = await store.cashOutGameRound(user.id, started.round.id, 1)
+  assert.equal(cashout.round.status, 'cashed_out')
+  assert.equal(cashout.round.multiplier, 1)
+  assert.equal(cashout.round.payout, 100)
+  assert.equal(cashout.balance, 1000)
+})
+
 test('polling concurrently with cash-out cannot overwrite the paid result', async () => {
   const user = await store.createUser('race_test', 'password123', 'user', 1000)
   const started = await store.startGameRound(user.id, 100)

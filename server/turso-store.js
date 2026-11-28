@@ -376,7 +376,7 @@ export async function cashOutGameRound(userId, roundId, requestedMultiplier) {
       return { error: 'crashed', round: await getGameRound(userId, roundId) }
     }
     const requested = Number(requestedMultiplier)
-    const multiplier = Number.isFinite(requested) && requested >= 1.01 && requested <= Number(row.crash_point)
+    const multiplier = Number.isFinite(requested) && requested >= 1 && requested <= Number(row.crash_point)
       ? Math.min(requested, serverMultiplier)
       : serverMultiplier
     const payoutCents = Math.floor(Number(row.stake_cents) * multiplier)
